@@ -3,7 +3,7 @@
 import CodeBlock from "blume/components/content/CodeBlock.astro";
 import PageLayout from "blume/components/layout/PageLayout.astro";
 import data from "blume:data";
-import { loadUmbracoPackages } from "@thebuilder/umbraco-docs";
+import { formatUmbracoVersions, loadUmbracoPackages } from "@thebuilder/umbraco-docs";
 import { EcosystemSection, InstallCommand, LandingHero, LandingRoot } from "@thebuilder/umbraco-docs/astro";
 import HeroParticles from "@thebuilder/umbraco-docs/components/HeroParticles";
 
@@ -56,14 +56,13 @@ npx skills add thebuilder/umbraco-cli`;
       title="Umbraco from"
       accent="the command line."
       description="Read and change content, media and types with one command. Made for coding agents, and for you."
-      compatibility={cliPackage.compatibility}
     >
       <HeroParticles slot="background" logo="/logo-mark.svg" />
       <Fragment slot="actions">
         <a class="button button--primary" href="/quickstart">Get started</a>
         <a class="button button--secondary" href={github} rel="noopener">View on GitHub</a>
       </Fragment>
-      <InstallCommand slot="install" command="npm install --global @thebuilder/umbraco-cli" />
+      <InstallCommand slot="install" command="npm i -g @thebuilder/umbraco-cli" />
       <div class="shell">
         <Terminal start={first} screen={transcripts.screen} examples={examples}>
           These are the real commands on a small sample site. Type your own, or start with <code>help</code>. Changes last until you reload.
@@ -107,7 +106,7 @@ npx skills add thebuilder/umbraco-cli`;
       <div class="row__copy reveal">
         <span class="rule" aria-hidden="true"></span>
         <h2 id="setup-title">Set it up for a project</h2>
-        <p>Sign in with an API user from the backoffice, then add the skill that teaches your agent the commands. Nothing is installed in Umbraco.</p>
+        <p>Sign in with an API user from the backoffice, then add the skill that teaches your agent the commands. Nothing is installed in Umbraco. Works with {formatUmbracoVersions(cliPackage.compatibility.umbraco)}.</p>
         <a class="text-link" href="/quickstart">Read the quickstart <span aria-hidden="true">→</span></a>
       </div>
       <div class="code-preview reveal" style="--i: 1"><CodeBlock lang="sh" code={setup} /></div>
