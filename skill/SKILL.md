@@ -21,11 +21,12 @@ for the client secret in chat, and never put it in a file or an argument.
 - `umb api <words>` finds any other operation, `umb api <id>` shows its parameters and body, and
   `umb call <id> name=value` calls it. Don't guess endpoints.
 
-Add `--pick items.id,items.name` to keep results short.
+Lists are short text. Add `--json` to parse one, and `--pick items.id,items.name` for only some fields.
 
 ## Change something
 
-1. Run the command without `--yes`. It prints a plan with the difference and changes nothing.
+1. Run the command without `--yes`. It prints a plan with the difference and changes nothing. If your shell is
+   a terminal, add `--no-input` so it does not wait for an answer.
 2. Read the plan. Check the site it names, and that only what you meant to change is listed.
 3. Run it again with `--yes --plan <id>`. If the content changed in between, it stops.
 

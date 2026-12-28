@@ -38,6 +38,8 @@ before(async () => {
     if (path.startsWith('data-type/schemas/batch')) return json(response, 200, { items: [] })
     if (path === 'item/document/search?query=long&take=10') return json(response, 200, { total: 1, items: [] })
     if (path === 'culture?skip=0') return json(response, 200, { items: Array.from({ length: 2000 }, () => ({ name: 'x'.repeat(20) })) })
+    if (path.startsWith('tree/document/root')) return json(response, 200, { total: 3, items: [{ id: 'a', hasChildren: true, variants: [{ name: 'Home', culture: null, state: 'Published' }] }] })
+    if (path.startsWith('tree/document/children?parentId=a')) return json(response, 200, { total: 1, items: [{ id: 'b', hasChildren: false, variants: [{ name: 'About', culture: 'en-US', state: 'Draft' }, { name: 'Om', culture: 'da-DK', state: 'Published' }] }] })
     if (request.method === 'PUT') return json(response, 200)
     if (path === 'bad') return json(response, 400, { title: 'Validation', errors: [{ '$.name': ['The Name field is required.'] }], operationStatus: 'Invalid' })
     json(response, 404, { title: 'Not found' })
@@ -85,7 +87,7 @@ test('a write keeps the other values and drops what PUT does not accept', async 
 })
 
 test('a plan that no longer fits is refused', async () => {
-  const plan = /Plan (\w+)/.exec((await umb(['set', id, 'title=New'])).out)![1]!
+  const plan = /--plan (\w+)/.exec((await umb(['set', id, 'title=New'])).out)![1]!
   title = 'Edited by somebody'
   // The page's other fields count too, so change one that the command does not touch.
   const same = await umb(['set', id, 'other=x', '--yes', '--plan', plan])
@@ -159,4 +161,26 @@ test('a flag the command does not read is an error', async () => {
   const result = await umb(['get', id, '--publish'])
   assert.equal(result.code, 2)
   assert.match(result.err, /does not take --publish/)
+})
+
+test('a tree is short text by default and nested data with --json', async () => {
+  const text = await umb(['tree'])
+  assert.equal(text.out, 'Home  Published  a\n  About (en-US) / Om (da-DK)  Draft, Published  b\n(2 more, see them with --take 3)\n')
+  const data = await umb(['tree', '--json'])
+  assert.deepEqual(JSON.parse(data.out), {
+    items: [{ id: 'a', name: 'Home', state: 'Published', children: [{ id: 'b', name: 'About (en-US) / Om (da-DK)', state: 'Draft, Published' }] }],
+    more: 2,
+  })
+})
+
+test('piped output has no colour codes', async () => {
+  const result = await umb(['set', id, 'title=New'])
+  assert.ok(!result.out.includes('\u001b'))
+})
+
+test('a mistyped command suggests the real one', async () => {
+  const result = await umb(['serach'])
+  assert.equal(result.code, 2)
+  assert.match((await umb(['stauts'])).err, /Did you mean "status"/)
+  assert.doesNotMatch(result.err, /Did you mean/)
 })

@@ -5,31 +5,34 @@ import type { Catalog, Operation, Schema } from './catalog.ts'
 import { type Client, managementApi, type Query, type RequestOptions } from './client.ts'
 import { CliError } from './errors.ts'
 import { type OutputOptions, print } from './output.ts'
+import { bold, columns, dim } from './style.ts'
 import { apply, type WriteOptions } from './plan.ts'
 import { Model } from './schema.ts'
 import { change, diff, parseAssignment, parseJson, readInput } from './values.ts'
 
 const shortPath = (path: string) => path.replace(/^\/umbraco\/(management|delivery)\/api/, '')
-const row = (o: Operation) => `${o.id}  ${o.method} ${shortPath(o.path)}${o.summary ? `  ${o.summary.replace(/\.$/, '')}` : ''}`
+const listed = (o: Operation) => ({ id: o.id, method: o.method, path: o.path, summary: o.summary })
 
 /** `umb api`: the groups, a search, or one operation in full. */
-export function describeApi(catalog: Catalog, words: string[], options: { response?: boolean; take?: number }): string {
+export function describeApi(catalog: Catalog, words: string[], options: OutputOptions & { response?: boolean; take?: number }) {
   if (!words.length) {
-    const groups = catalog.tags.map((t) => `${t} (${catalog.operations.filter((o) => `${o.api}/${o.tag}` === t).length})`)
-    return [`${catalog.operations.length} operations, from ${catalog.source}.`, groups.join(', '), '', 'Search with "umb api <words>". See one with "umb api <operation id>".'].join('\n')
+    const groups = catalog.tags.map((group) => ({ group, operations: catalog.operations.filter((o) => `${o.api}/${o.tag}` === group).length }))
+    return print({ source: catalog.source, groups }, options, () => [`${catalog.operations.length} operations, from ${catalog.source}.`, groups.map((g) => `${g.group} (${g.operations})`).join(', '), '', 'Search with "umb api <words>". See one with "umb api <operation id>".'].join('\n'))
   }
   const text = words.join(' ')
   const exact = words.length === 1 ? catalog.find(text) : undefined
-  if (exact) return describeOperation(catalog, exact, options.response)
+  if (exact) return print({ ...listed(exact), parameters: exact.parameters, body: exact.body && catalog.shape(exact.api, exact.body.schema), response: exact.response && catalog.shape(exact.api, exact.response) }, options, () => describeOperation(catalog, exact, options.response))
   const group = catalog.tags.find((t) => t.toLowerCase() === text.toLowerCase())
   const found = group ? catalog.operations.filter((o) => `${o.api}/${o.tag}` === group) : catalog.search(text)
   if (!found.length) throw new CliError(`No operation matches "${text}". Run "umb api" for the groups.`)
   const take = options.take ?? 20
-  return [...found.slice(0, take).map(row), ...(found.length > take ? [`${found.length - take} more, see them with --take ${found.length}`] : [])].join('\n')
+  if (found.length > take) console.error(`${found.length - take} more, see them with --take ${found.length}`)
+  const shown = found.slice(0, take)
+  print(shown.map(listed), options, () => columns(shown.map((o) => [bold(o.id), `${o.method} ${shortPath(o.path)}`, dim(o.summary.replace(/\.$/, ''))])).join('\n'))
 }
 
 function describeOperation(catalog: Catalog, o: Operation, response?: boolean): string {
-  const lines = [`${o.id}  ${o.method} ${o.path}`]
+  const lines = [`${bold(o.id)}  ${o.method} ${o.path}`]
   if (o.summary) lines.push(o.summary)
   lines.push(`Access: ${accessFor(o.method, normalizePath(o.path))}`)
   if (o.parameters.length) lines.push('Parameters:', ...o.parameters.map((p) => `  ${p.name}${p.required ? '' : '?'}: ${catalog.shape(o.api, p.schema)}${p.in === 'query' ? '' : ` (${p.in})`}`))
