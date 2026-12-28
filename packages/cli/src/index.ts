@@ -2,5 +2,5 @@
 export { type Catalog, loadCatalog } from './catalog.ts'
 export { Client, managementApi } from './client.ts'
 export { resolveSite, type Site } from './config.ts'
-export { editorUrl, find, type Found, type Kind, kinds } from './content.ts'
-export { CliError } from './errors.ts'
+export { editorUrl, type Kind, kinds, locate } from './content.ts'
+export { CliError, Exit } from './errors.ts'

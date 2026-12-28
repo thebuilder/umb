@@ -407,10 +407,10 @@ export interface Found {
   denied?: boolean
 }
 
-export async function find(client: Client, catalog: Catalog, query: string, options: { kind?: string; among?: string[]; take?: number }): Promise<Found[]> {
+export async function find(client: Client, catalog: Catalog, query: string, options: { kind?: string; take?: number }): Promise<Found[]> {
   const offered = searchable.filter((k) => catalog.operations.some((o) => o.path === `${managementApi}/item/${k}/search`))
   if (options.kind && !offered.includes(options.kind)) throw new CliError(`Cannot search "${options.kind}". Use one of: ${offered.join(', ')}.`)
-  const wanted = options.kind ? [options.kind] : offered.filter((k) => options.among?.includes(k) ?? k !== 'member')
+  const wanted = options.kind ? [options.kind] : offered.filter((k) => k !== 'member')
   const found = await Promise.all(
     wanted.map(async (kind): Promise<Found> => {
       const reply = await client.request('GET', `${managementApi}/item/${kind}/search`, { query: { query, take: options.take ?? 10 }, tolerate: [403] })

@@ -1,7 +1,7 @@
 import { CliError, editorUrl, type Kind } from '@thebuilder/umbraco-cli'
 import { type AppOptions, center, drawBox, type Frame, Input, type Key, matchesShortcut, mergeStyles, paint, type Rect, split, type StyleInput, text, truncate, widthOf, wrap } from 'tui'
 import { clean, type Line, renderPage, stateOf, type Tone } from './page.ts'
-import { type Named, type Page, type Ref, type Result, type Site, type TreeItem, variantIn } from './site.ts'
+import { isReference, type Named, type Page, type Ref, type Result, type Site, type TreeItem, type Variant, variantIn } from './site.ts'
 
 interface Node extends TreeItem {
   depth: number
@@ -20,6 +20,8 @@ type Row = { node: Node } | { more: Branch; parent?: Node; depth: number }
 export interface Host {
   title: string
   open: (url: string) => Promise<boolean>
+  /** Copies in the system's own way. False leaves it to the terminal. */
+  copy: (text: string) => boolean
   exit: () => void
   /** Draws again after something was read. */
   redraw: () => void
@@ -33,10 +35,11 @@ const help: [string, string][] = [
   ['→ ←', 'open and close, or go to the page and back'],
   ['enter', 'go to the page, or follow the link you are on'],
   ['backspace', 'back to where you were'],
-  ['/', 'search content and media'],
+  ['s', 'search, or paste an address or an id (also / and ctrl+k)'],
   ['m', 'switch between content, media and library'],
   ['l', 'next language'],
   ['o', 'open it in the backoffice'],
+  ['c', 'copy its id'],
   ['r', 'read it all again'],
   ['q', 'quit'],
 ]
@@ -58,11 +61,22 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
   let treeRows = 10
   let lines: Line[] = []
   let history: Ref[] = []
+  /** What was opened, not only passed in the tree. The last one is first. */
+  let recent: Ref[] = []
   let culture: string | null = null
   let cultures: string[] = []
   let message = ''
   let helping = false
-  let search: { query: string; results: Result[]; selected: number; top: number; state: 'idle' | 'busy' | 'done' } | undefined
+  interface Search {
+    query: string
+    results: Result[]
+    selected: number
+    top: number
+    state: 'busy' | 'done'
+    /** Enter came before the results did, or an address was pasted: go to the first one. */
+    go: boolean
+  }
+  let search: Search | undefined
 
   let timer: NodeJS.Timeout | undefined
   const running = new Set<Promise<void>>()
@@ -172,12 +186,17 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     show(row && 'node' in row && !row.node.isFolder ? { kind: row.node.kind, id: row.node.id } : undefined, wait)
   }
 
+  function visit(ref: Ref) {
+    recent = [ref, ...recent.filter((r) => r.id !== ref.id)].slice(0, 11)
+    focus = 'page'
+  }
+
   /** Goes to an item from a link or a search result, and opens the tree down to it. */
   function go(ref: Ref, options: { back?: boolean } = {}) {
     if (!options.back && shown) history.push(shown)
     if (kinds.includes(ref.kind)) kind = ref.kind
     search = undefined
-    focus = 'page'
+    visit(ref)
     show(ref, 0)
     start(async () => {
       await loadTree()
@@ -239,7 +258,7 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
       const parent = node ? node.parent : row && 'more' in row ? row.parent : undefined
       if (parent) select(list.findIndex((r) => 'node' in r && r.node === parent))
     } else if (key.name === 'enter' || key.name === 'right' || key.name === 'tab') {
-      if (shown) focus = 'page'
+      if (shown) visit(shown)
     } else return false
     return true
   }
@@ -270,26 +289,32 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     return true
   }
 
-  function setQuery(query: string) {
-    if (!search) return
-    const current = search
-    current.query = query
-    current.state = query.trim() ? 'busy' : 'idle'
-    if (!query.trim()) {
-      current.results = []
-      clearTimeout(timer)
-      return
-    }
-    soon(200, async () => {
-      const results = await site.search(query.trim())
-      if (search !== current || current.query !== query) return
-      Object.assign(current, { results, selected: 0, top: 0, state: 'done' })
+  /** Searches, or lists what was opened before when there is nothing to search for. */
+  function setQuery(query: string, options: { pasted?: boolean; wait?: number } = {}) {
+    const current: Search = (search ??= { query, results: [], selected: 0, top: 0, state: 'busy', go: false })
+    const words = query.trim()
+    Object.assign(current, { query, state: 'busy', go: options.pasted === true && isReference(words) })
+    soon(options.wait ?? 200, async () => {
+      const stale = () => search !== current || current.query !== query
+      try {
+        const results = await (words ? site.search(words) : site.describe(recent.filter((r) => r.id !== shown?.id)))
+        if (stale()) return
+        Object.assign(current, { results, selected: 0, top: 0, state: 'done' })
+        if (current.go && results[0]) go(results[0])
+      } catch (error) {
+        if (!stale()) Object.assign(current, { results: [], state: 'done' })
+        throw error
+      }
     })
   }
 
   const nextKind = () => kinds[(kinds.indexOf(kind) + 1) % kinds.length] ?? kind
 
-  function keys(key: Key): boolean {
+  function keys(key: Key, frame: Frame): boolean {
+    if (key.name === 'paste' && !search && isReference(key.text.trim())) {
+      setQuery(key.text.trim(), { pasted: true, wait: 0 })
+      return true
+    }
     if (key.name === 'mouse' || key.name === 'paste' || key.name === 'reply') return false
     message = ''
     if (helping) {
@@ -299,9 +324,14 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     if (search) return searchKey(key)
     if (matchesShortcut(key, 'q')) host.exit()
     else if (key.text === '?') helping = true
-    else if (key.text === '/') search = { query: '', results: [], selected: 0, top: 0, state: 'idle' }
+    else if (key.text === '/' || matchesShortcut(key, 's') || matchesShortcut(key, 'ctrl+k')) setQuery('', { wait: 0 })
     else if (matchesShortcut(key, 'o')) openInBackoffice()
-    else if (matchesShortcut(key, 'r')) reload()
+    else if (matchesShortcut(key, 'c')) {
+      if (shown) {
+        if (!host.copy(shown.id)) frame.copy(shown.id)
+        message = `Copied ${shown.id}`
+      }
+    } else if (matchesShortcut(key, 'r')) reload()
     else if (matchesShortcut(key, 'l')) {
       if (cultures.length > 1) culture = cultures[(cultures.indexOf(culture ?? '') + 1) % cultures.length]!
     } else if (matchesShortcut(key, 'm')) {
@@ -337,6 +367,8 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     }
   }
 
+  const nameIn = (variants: Variant[]) => clean(variantIn(variants, culture)?.name ?? '').replace(/\n/g, ' ')
+
   const keepInView = (index: number, top: number, count: number, total: number) => Math.max(0, Math.min(Math.max(Math.min(top, index), index - count + 1), Math.max(0, total - count)))
 
   function drawTree(frame: Frame, rect: Rect) {
@@ -353,7 +385,7 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
       const { node } = row
       const variant = variantIn(node.variants, culture)
       const state = stateOf(variant?.state)
-      const name = `${'  '.repeat(node.depth)}${node.hasChildren ? (node.open ? '▾' : '▸') : ' '} ${clean(variant?.name ?? '').replace(/\n/g, ' ')}`
+      const name = `${'  '.repeat(node.depth)}${node.hasChildren ? (node.open ? '▾' : '▸') : ' '} ${nameIn(node.variants)}`
       const room = rect.columns - 2
       const short = truncate(name, room)
       draw(frame, rect, rect.y + i, [[short + ' '.repeat(Math.max(0, room - widthOf(short)))], [' '], [state?.mark ?? ' ', state?.tone]], mark)
@@ -373,36 +405,46 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
   function drawSearch(frame: Frame, rect: Rect) {
     const current = search!
     const [top, , list] = split(rect, 'rows', [1, 1, -1]) as [Rect, Rect, Rect]
-    text(frame, top.x, top.y, '/ ', styleOf(frame, 'link'))
+    text(frame, top.x, top.y, '› ', styleOf(frame, 'link'))
     Input.Root(
       frame,
       {
         id: 'search',
         label: 'Search',
         value: current.query,
-        placeholder: 'Search content and media',
-        onValueChange: setQuery,
+        placeholder: 'A name, an address or an id',
+        onValueChange: (query, details) => setQuery(query, { pasted: details.source === 'paste' }),
         onSubmit: () => {
           const result = current.results[current.selected]
-          if (result) go(result)
+          if (current.state === 'busy') current.go = true
+          else if (result) go(result)
         },
       },
       (root) => Input.Field(root, { ...top, x: top.x + 2, columns: Math.max(1, top.columns - 2) }),
     )
     if (!current.results.length) {
-      const note = { idle: '', busy: 'Searching...', done: 'Nothing found. Umbraco can take a moment to index new content.' }[current.state]
+      const words = current.query.trim()
+      const nothing = isReference(words) ? 'Nothing there. An address only finds what is published.' : 'Nothing found. Umbraco can take a moment to index new content.'
+      const note = !words ? '' : current.state === 'busy' ? 'Searching...' : nothing
       return draw(frame, list, list.y, [[note, 'muted']])
     }
     const display: ({ title: string } | { result: Result; index: number })[] = []
     for (const [index, result] of current.results.entries()) {
-      if (current.results[index - 1]?.kind !== result.kind) display.push({ title: titles[result.kind] })
+      if (!current.query.trim() ? index === 0 : current.results[index - 1]?.kind !== result.kind) display.push({ title: current.query.trim() ? titles[result.kind] : 'Recent' })
       display.push({ result, index })
     }
     const at = display.findIndex((d) => 'index' in d && d.index === current.selected)
     current.top = keepInView(at, Math.min(current.top, at - 1), list.rows, display.length)
     for (const [i, d] of display.slice(current.top, current.top + list.rows).entries()) {
       if ('title' in d) draw(frame, list, list.y + i, [[d.title, 'muted']])
-      else draw(frame, list, list.y + i, [[`  ${clean(d.result.name)}`]], d.index === current.selected ? 'on' : undefined)
+      else {
+        const { variants, path, isTrashed } = d.result
+        const state = stateOf(variantIn(variants, culture)?.state)
+        const room = list.columns - 2
+        const name = truncate(`  ${nameIn(variants)}`, room)
+        const where = truncate(`  ${isTrashed ? 'Recycle bin' : path.map(nameIn).join(' / ')}`, room - widthOf(name))
+        draw(frame, list, list.y + i, [[name], [where, 'muted'], [' '.repeat(Math.max(0, room - widthOf(name) - widthOf(where)) + 1)], [state?.mark ?? ' ', state?.tone]], d.index === current.selected ? 'on' : undefined)
+      }
     }
   }
 
@@ -435,7 +477,7 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
 
     const hints: [string, string][] = search
       ? [['↑↓', 'move'], ['enter', 'go to it'], ['esc', 'close']]
-      : [['↑↓', 'move'], focus === 'tree' ? ['→', 'open'] : ['←', 'tree'], ['enter', focus === 'tree' ? 'page' : 'follow'], ['/', 'search'], ...(narrow ? [] : [['m', nouns[nextKind()]], ['o', 'backoffice']] as [string, string][]), ['?', 'keys'], ['q', 'quit']]
+      : [['↑↓', 'move'], focus === 'tree' ? ['→', 'open'] : ['←', 'tree'], ['enter', focus === 'tree' ? 'page' : 'follow'], ['s', 'search'], ...(narrow ? [] : [['m', nouns[nextKind()]], ['o', 'backoffice']] as [string, string][]), ['?', 'keys'], ['q', 'quit']]
     if (message) draw(frame, foot, foot.y, [[` ${clean(message)}`, 'warn']])
     else draw(frame, foot, foot.y, [[' '], ...hints.flatMap(([key, what]): [string, Tone?][] => [[key, 'link'], [` ${what}   `, 'muted']])])
     if (helping) drawHelp(frame)

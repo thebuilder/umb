@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { CliError, Client, loadCatalog, resolveSite } from '@thebuilder/umbraco-cli'
@@ -23,6 +23,9 @@ function openUrl(url: string): Promise<boolean> {
   })
 }
 
+/** macOS's own terminal ignores the terminal's way to copy. Over SSH only that way reaches the person. */
+const copy = (text: string) => process.platform === 'darwin' && !process.env.SSH_CONNECTION && spawnSync('pbcopy', { input: text }).status === 0
+
 async function main() {
   let options: { site?: string; help?: boolean; version?: boolean }
   try {
@@ -40,6 +43,7 @@ async function main() {
   const browser = createBrowser(new Site(client, catalog), {
     title: `${client.site.name}  Umbraco ${server.version.split('+')[0]}`,
     open: openUrl,
+    copy,
     exit: () => app.exit(0),
     redraw: () => app.redraw(),
   })

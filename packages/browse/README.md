@@ -19,11 +19,14 @@ picks another site in `umb.json`. Installed globally next to `umb`, it also star
 | right, left | open and close, or go to the page and back |
 | enter | go to the page, or follow the link you are on |
 | backspace | back to where you were |
-| `/` | search content and media |
+| `s` | search by name, or paste an address, a backoffice link or an id to go there. `/` and ctrl+k do the same |
 | `m` | switch between content, media and the library |
 | `l` | next language |
 | `o` | open it in the backoffice |
+| `c` | copy its id |
 | `r` | read it all again |
 | `?`, `q` | the keys, quit |
+
+Search starts with the pages you opened last, so `s` and enter goes back to the one before.
 
 `●` is published, `◐` is published with unpublished changes, and `○` is a draft.

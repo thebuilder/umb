@@ -1,4 +1,4 @@
-import { type Catalog, type Client, find, type Kind, kinds, managementApi } from '@thebuilder/umbraco-cli'
+import { type Catalog, CliError, type Client, Exit, type Kind, kinds, locate, managementApi } from '@thebuilder/umbraco-cli'
 
 export interface Ref {
   kind: Kind
@@ -30,11 +30,20 @@ export interface Page extends Ref {
 export type Named = Kind | 'document-type' | 'media-type'
 
 export interface Result extends Ref {
-  name: string
+  variants: Variant[]
+  isTrashed: boolean
+  /** What it lies under, from the root down. */
+  path: Variant[][]
 }
+
+/** Whether someone gave an address or an id, and not words to search for. */
+export const isReference = (text: string) => /^(https?:\/\/|\/)|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/i.test(text)
 
 const typeKey = { document: 'documentType', media: 'mediaType', element: 'documentType' } as const
 export const pageSize = 100
+
+/** Folders in the library have a name and no variants. */
+const variantsOf = (item: any): Variant[] => (item.variants?.length ? item.variants : [{ name: item.name, culture: null }])
 
 /** The variant to show for a culture: that one, one that has no culture, or the first. */
 export const variantIn = (variants: Variant[], culture: string | null): Variant | undefined =>
@@ -58,7 +67,7 @@ export class Site {
 
   async children(kind: Kind, parentId: string | undefined, skip: number): Promise<{ items: TreeItem[]; total: number }> {
     const page = await this.client.get(`tree/${kind}/${parentId ? 'children' : 'root'}`, { parentId, skip, take: pageSize })
-    const items = page.items.map((item: any): TreeItem => ({ kind, id: item.id, variants: item.variants?.length ? item.variants : [{ name: item.name, culture: null }], hasChildren: item.hasChildren, isFolder: item.isFolder ?? false }))
+    const items = page.items.map((item: any): TreeItem => ({ kind, id: item.id, variants: variantsOf(item), hasChildren: item.hasChildren, isFolder: item.isFolder ?? false }))
     return { items, total: page.total }
   }
 
@@ -81,9 +90,42 @@ export class Site {
     }
   }
 
+  /** Items by words in their name, or the one item at an address or with an id. */
   async search(query: string): Promise<Result[]> {
-    const found = await find(this.client, this.#catalog, query, { among: kinds, take: 20 })
-    return found.flatMap((f) => f.items.map((i) => ({ kind: f.kind as Kind, id: i.id, name: i.name })))
+    if (isReference(query)) {
+      try {
+        return await this.describe([await locate(this.client, this.#catalog, query)])
+      } catch (error) {
+        // Not there is an answer, the rest is not.
+        if (error instanceof CliError && error.exitCode === Exit.usage) return []
+        throw error
+      }
+    }
+    const found = this.kinds.map(async (kind) => {
+      const reply = await this.client.request('GET', `${managementApi}/item/${kind}/search`, { query: { query, take: 20 }, tolerate: [403] })
+      return reply.status === 200 ? this.#withPaths(kind, reply.data.items) : []
+    })
+    return (await Promise.all(found)).flat()
+  }
+
+  /** The same for items we know, in their order. Leaves out what is gone. */
+  async describe(refs: Ref[]): Promise<Result[]> {
+    const found = [...Map.groupBy(refs, (r) => r.kind)].map(async ([kind, group]) => this.#withPaths(kind, await this.client.get(`item/${kind}`, { id: group.map((r) => r.id) })))
+    const results = (await Promise.all(found)).flat()
+    return refs.flatMap((r) => results.find((x) => x.id === r.id) ?? [])
+  }
+
+  async #withPaths(kind: Kind, items: any[]): Promise<Result[]> {
+    if (!items.length) return []
+    const reply = await this.client.request('GET', `${managementApi}/item/${kind}/ancestors`, { query: { id: items.map((i) => i.id) }, tolerate: [403, 404] })
+    const paths: any[] = reply.status === 200 ? reply.data : []
+    return items.map((item) => ({
+      kind,
+      id: item.id,
+      variants: variantsOf(item),
+      isTrashed: item.isTrashed ?? false,
+      path: (paths.find((p) => p.id === item.id)?.ancestors ?? []).map(variantsOf),
+    }))
   }
 
   name(kind: Named, id: string, culture: string | null): string | undefined {

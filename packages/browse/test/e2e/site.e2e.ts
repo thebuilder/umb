@@ -12,7 +12,7 @@ const site = new Site(client, await loadCatalog(client))
 
 for (const kind of site.kinds) {
   test(`every ${kind} page reads as text`, async () => {
-    const browser = createBrowser(site, { title: 'test', open: async () => true, exit: () => {}, redraw: () => app.frame.redraw() })
+    const browser = createBrowser(site, { title: 'test', open: async () => true, copy: () => true, exit: () => {}, redraw: () => app.frame.redraw() })
     const app = createTestApp({ ...browser, columns: 160, rows: 120 })
     const press = async (key: string) => {
       app.press(key)
@@ -38,3 +38,15 @@ for (const kind of site.kinds) {
     if (kind !== 'element') assert.ok(seen > 3, `${seen} pages`)
   })
 }
+
+test('search finds a page by its name, its id and its address', async () => {
+  const [home] = (await site.children('document', undefined, 0)).items
+  const page = await site.page(home!)
+  const url = page.urls[0]!.url
+  for (const query of [home!.id, new URL(url, client.site.origin).href, `${client.site.origin}/umbraco/section/content/workspace/document/edit/${home!.id}`]) {
+    assert.deepEqual((await site.search(query)).map((r) => r.id), [home!.id], query)
+  }
+  const child = (await site.children('document', home!.id, 0)).items[0]!
+  const found = (await site.search(child.variants[0]!.name)).find((r) => r.id === child.id)
+  assert.equal(found?.path[0]?.[0]?.name, home!.variants[0]!.name)
+})
