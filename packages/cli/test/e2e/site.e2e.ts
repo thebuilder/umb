@@ -54,7 +54,7 @@ test('create, change, publish and trash an article', () => {
 test('a value of the wrong type is refused', () => {
   const result = refused('create', 'article', '--parent', parent, '--name', 'x', 'image=not-json', '--yes')
   // Sites that offer no value schemas cannot check this.
-  if (umb('api', 'GetDataTypeSchemasBatch').startsWith('GetDataTypeSchemasBatch')) assert.match(result.stderr, /image takes array/)
+  if (umb('api', 'GetDataTypeSchemasBatch').startsWith('GetDataTypeSchemasBatch')) assert.match(result.stderr, /image: it must be array or null, not string/)
 })
 
 test('upload a file and use it', () => {

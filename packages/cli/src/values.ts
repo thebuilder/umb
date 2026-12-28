@@ -46,12 +46,13 @@ export function readInput(path: string): string {
 
 type Step = string | number | { key: string; value: string }
 
-/** Splits `properties[alias=title].name` or `items.0.name` into steps. */
+/** Splits `properties[alias=title].name`, `items.0.name` or `layout["Umbraco.BlockList"]` into steps. */
 export function parsePath(path: string): Step[] {
   const steps: Step[] = []
-  for (const match of path.matchAll(/\[([^\]=]+)=([^\]]*)\]|\[(\d+)\]|([^.[\]]+)/g)) {
-    if (match[1]) steps.push({ key: match[1], value: match[2]! })
-    else steps.push(/^\d+$/.test(match[3] ?? match[4]!) ? Number(match[3] ?? match[4]) : match[4]!)
+  for (const match of path.matchAll(/\["([^"]+)"\]|\[([^\]=]+)=([^\]]*)\]|\[(\d+)\]|([^.[\]]+)/g)) {
+    if (match[1]) steps.push(match[1])
+    else if (match[2]) steps.push({ key: match[2], value: match[3]! })
+    else steps.push(/^\d+$/.test(match[4] ?? match[5]!) ? Number(match[4] ?? match[5]) : match[5]!)
   }
   if (!steps.length) throw new CliError(`"${path}" is not a path.`)
   return steps
@@ -62,20 +63,32 @@ const keyOf = (target: any, step: Step, path: string): string | number => {
     if (Array.isArray(target) && typeof step !== 'number') throw new CliError(`${path}: use an index or a selector such as [alias=title] on a list, not "${step}".`)
     return step
   }
-  const index = Array.isArray(target) ? target.findIndex((item) => String(item?.[step.key]) === step.value) : -1
-  if (index < 0) throw new CliError(`${path}: no item with ${step.key}=${step.value}.`)
-  return index
+  const matches = Array.isArray(target) ? target.flatMap((item, i) => (String(item?.[step.key]) === step.value ? [i] : [])) : []
+  if (!matches.length) throw new CliError(`${path}: no item with ${step.key}=${step.value}.`)
+  if (matches.length > 1) throw new CliError(`${path}: ${matches.length} items have ${step.key}=${step.value}. Use an index: ${matches.map((i) => `[${i}]`).join(', ')}.`)
+  return matches[0]!
+}
+
+/** Joins steps that are one key with a dot in it, such as `Umbraco.BlockList`, when the target has that key. */
+function joinKey(target: any, steps: Step[], i: number) {
+  if (!target || typeof target !== 'object' || Array.isArray(target) || typeof steps[i] !== 'string' || steps[i] in target) return
+  for (let end = i + 1; end < steps.length && typeof steps[end] !== 'object'; end++) {
+    const key = steps.slice(i, end + 1).join('.')
+    if (key in target) return void steps.splice(i, end + 1 - i, key)
+  }
 }
 
 /** Changes `root` in place: sets the value at the path, adds it to the list there, or removes it. */
 export function change(root: any, path: string, action: 'set' | 'add' | 'unset', value?: unknown) {
   const steps = parsePath(path)
   let target = root
-  for (const [i, step] of steps.slice(0, -1).entries()) {
-    const key = keyOf(target, step, path)
+  joinKey(target, steps, 0)
+  for (let i = 0; i < steps.length - 1; i++) {
+    const key = keyOf(target, steps[i]!, path)
     target[key] ??= typeof steps[i + 1] === 'number' ? [] : {}
     target = target[key]
     if (typeof target !== 'object') throw new CliError(`${path}: "${String(key)}" is a single value, so nothing can be set inside it.`)
+    joinKey(target, steps, i + 1)
   }
   const last = keyOf(target, steps.at(-1)!, path)
   if (action === 'set') {
@@ -111,6 +124,20 @@ export function pick(value: any, paths: string[]): any {
   return result
 }
 
+/** The fields that are there, when no item has the picked path. Nothing when it is there, or when an empty list leaves it open. */
+export function missing(value: any, path: string): string[] | undefined {
+  if (Array.isArray(value)) {
+    const found = value.map((v) => missing(v, path))
+    return found.length && found.every(Boolean) ? [...new Set(found.flat() as string[])] : undefined
+  }
+  if (!value || typeof value !== 'object' || path in value) return undefined
+  const [head, ...rest] = path.split('.')
+  return head! in value && rest.length ? missing(value[head!], rest.join('.')) : head! in value ? undefined : Object.keys(value).slice(0, 20)
+}
+
+/** What makes two list items the same one: the id first, because an alias can change. */
+const keyOfItem = (item: any): string | undefined => (typeof item?.id === 'string' && item.alias ? item.id : identity(item))
+
 const identity = (item: any): string | undefined => {
   if (!item || typeof item !== 'object') return undefined
   const variant = `${item.culture ? `@${item.culture}` : ''}${item.segment ? `#${item.segment}` : ''}`
@@ -121,13 +148,19 @@ const identity = (item: any): string | undefined => {
 
 const text = (value: unknown): string => JSON.stringify(value) ?? 'nothing'
 
-/** Shortens two long strings around the first place they differ. */
+/** Shortens two long strings to the part that differs, and says when even that is cut. */
 function around(before: string, after: string, width = 240): [string, string] {
   if (before.length <= width && after.length <= width) return [before, after]
   let start = 0
   while (start < before.length && before[start] === after[start]) start++
+  let same = 0
+  while (same < Math.min(before.length, after.length) - start && before[before.length - 1 - same] === after[after.length - 1 - same]) same++
   const from = Math.max(0, start - 40)
-  const cut = (s: string) => `${from ? '...' : ''}${s.slice(from, from + width)}${from + width < s.length ? '...' : ''}`
+  const cut = (s: string) => {
+    const end = from + width
+    const left = s.length - same - end
+    return `${from ? '...' : ''}${s.slice(from, end)}${end < s.length ? '...' : ''}${left > 0 ? ` (${left} more changed characters)` : ''}`
+  }
   return [cut(before), cut(after)]
 }
 
@@ -136,12 +169,16 @@ export function diff(before: any, after: any, path = ''): string[] {
   if (text(before) === text(after)) return []
   const at = path || '(all)'
   if (Array.isArray(before) && Array.isArray(after)) {
-    const a = before.map(identity)
-    const b = after.map(identity)
+    const a = before.map(keyOfItem)
+    const b = after.map(keyOfItem)
     const named = [...a, ...b].every(Boolean) && new Set(a).size === a.length && new Set(b).size === b.length
     if (named) {
-      const lines = [...new Set([...a, ...b])].flatMap((id) => diff(before[a.indexOf(id)], after[b.indexOf(id)], `${path}[${id}]`))
-      return lines.length ? lines : [`~ ${at}: new order`]
+      const lines = [...new Set([...a, ...b])].flatMap((id) => {
+        const [from, to] = [before[a.indexOf(id)], after[b.indexOf(id)]]
+        return diff(from, to, `${path}[${identity(from ?? to)}]`)
+      })
+      const moved = a.filter((id) => b.includes(id)).join() !== b.filter((id) => a.includes(id)).join()
+      return moved ? [...lines, `~ ${at}: new order`] : lines
     }
     return Array.from({ length: Math.max(before.length, after.length) }).flatMap((_, i) => diff(before[i], after[i], `${path}[${i}]`))
   }
@@ -150,4 +187,15 @@ export function diff(before: any, after: any, path = ''): string[] {
   }
   const [from, to] = around(text(before), text(after))
   return [at, ...(before === undefined ? [] : [`  - ${from}`]), ...(after === undefined ? [] : [`  + ${to}`])]
+}
+
+/** The nearest word in a list, for a typo. */
+export function nearest(word: string, words: string[]): string | undefined {
+  const distance = (a: string, b: string) => {
+    let row = Array.from({ length: b.length + 1 }, (_, i) => i)
+    for (const [i, x] of [...a].entries()) row = row.reduce<number[]>((next, up, j) => [...next, j === 0 ? i + 1 : Math.min(up + 1, next[j - 1]! + 1, row[j - 1]! + (x === b[j - 1] ? 0 : 1))], [])
+    return row.at(-1)!
+  }
+  const scored = words.map((w) => ({ w, far: w.toLowerCase().startsWith(word.toLowerCase()) ? 0.5 : distance(word.toLowerCase(), w.toLowerCase()) }))
+  return scored.filter((s) => s.far <= 2).sort((a, b) => a.far - b.far)[0]?.w
 }

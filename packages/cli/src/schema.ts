@@ -1,7 +1,8 @@
 import type { Catalog } from './catalog.ts'
 import { type Client, managementApi } from './client.ts'
 import { CliError } from './errors.ts'
-import { bold, columns, dim } from './style.ts'
+import { bold, cleanAll, columns, dim } from './style.ts'
+import { nearest } from './values.ts'
 
 /** A document, media or element type as the Management API returns it. */
 export type ContentType = Record<string, any> & { id: string; alias: string; name: string }
@@ -40,13 +41,23 @@ async function byIds(client: Client, catalog: Catalog, resource: string, ids: st
   return (await each(groups, (id) => client.get(`${resource}/batch`, { id }))).flatMap((r) => r.items ?? r)
 }
 
+/** The ids of the types a picker allows. */
+function pickedTypes(dataType: any): string[] {
+  const value = (alias: string) => dataType?.values?.find((v: any) => v.alias === alias)?.value
+  const filter = value('filter') ?? value('allowedContentTypeIds')
+  return typeof filter === 'string' ? filter.split(',').map((id) => id.trim()).filter(Boolean) : []
+}
+
 /** The content model of a site: its types, and the data types their properties use. */
 export class Model {
   readonly types: ContentType[]
   readonly dataTypes: Map<string, any>
   readonly #byId: Map<string, ContentType>
+  /** The names of types of another kind, which pickers can name: a page can hold a media picker. */
+  readonly #others: Map<string, string>
 
-  constructor(types: ContentType[], dataTypes: any[]) {
+  constructor(types: ContentType[], dataTypes: any[], others = new Map<string, string>()) {
+    this.#others = others
     this.types = types.sort((a, b) => (a.alias < b.alias ? -1 : 1))
     this.dataTypes = new Map(dataTypes.map((d) => [d.id, d]))
     this.#byId = new Map(types.map((t) => [t.id, t]))
@@ -62,17 +73,26 @@ export class Model {
     await walk('root')
     const types: ContentType[] = await byIds(client, catalog, kind, ids)
     const dataTypeIds = [...new Set(types.flatMap((t) => t.properties.map((p: any) => p.dataType.id as string)))]
-    return new Model(types, await byIds(client, catalog, 'data-type', dataTypeIds))
+    const dataTypes = await byIds(client, catalog, 'data-type', dataTypeIds)
+    const other = [...new Set(dataTypes.flatMap(pickedTypes))].filter((id) => !ids.includes(id))
+    const names = new Map<string, string>()
+    for (const resource of other.length ? ['document-type', 'media-type'] : []) {
+      if (resource === kind) continue
+      const reply = await client.request('GET', `${managementApi}/item/${resource}`, { query: { id: other }, tolerate: [403, 404] })
+      if (reply.status === 200) for (const item of reply.data) names.set(item.id, item.name)
+    }
+    return new Model(types, dataTypes, names)
   }
 
-  alias = (id: string) => this.#byId.get(id)?.alias ?? id
+  alias = (id: string) => this.#byId.get(id)?.alias ?? this.#others.get(id) ?? id
 
   find(aliasOrId: string): ContentType {
     const wanted = aliasOrId.toLowerCase()
     const type = this.types.find((t) => t.id === wanted || t.alias.toLowerCase() === wanted)
     if (type) return type
     const close = this.types.filter((t) => t.alias.toLowerCase().includes(wanted) || t.name.toLowerCase().includes(wanted))
-    throw new CliError(`No type "${aliasOrId}".${close.length ? ` Close matches: ${close.map((t) => t.alias).join(', ')}.` : ' Run "umb schema" for the list.'}`)
+    const near = nearest(aliasOrId, this.types.map((t) => t.alias))
+    throw new CliError(`No type "${aliasOrId}".${close.length ? ` Close matches: ${close.map((t) => t.alias).join(', ')}.` : `${near ? ` Did you mean "${near}"?` : ''} Run "umb schema" for the list.`}`)
   }
 
   /** The type's own properties and the ones it gets from compositions. */
@@ -89,8 +109,8 @@ export class Model {
     const limits: Record<string, unknown> = {}
     if (Array.isArray(config.blocks)) limits.blocks = config.blocks.map((b: any) => this.alias(b.contentElementTypeKey))
     if (Array.isArray(config.items)) limits.options = config.items.map((i: any) => (typeof i === 'string' ? i : (i.value ?? i.name)))
-    const filter = config.filter ?? config.allowedContentTypeIds
-    if (typeof filter === 'string' && filter) limits.types = filter.split(',').map((id) => this.alias(id.trim()))
+    const types = pickedTypes(dataType)
+    if (types.length) limits.types = types.map(this.alias)
     if (config.multiple === true) limits.several = true
     if (config.maxChars) limits.maxCharacters = config.maxChars
     return limits
@@ -120,7 +140,7 @@ export class Model {
   }
 
   describe(type: ContentType): string {
-    const { alias, name, id, children, properties, ...flags } = this.summary(type)
+    const { alias, name, id, children, properties, ...flags } = cleanAll(this.summary(type))
     const words = { element: 'element', allowedAtRoot: 'allowed at root', variesByCulture: 'varies by culture' }
     const facts = [...Object.keys(flags).map((f) => words[f as keyof typeof words]), children.length ? `children: ${children.join(', ')}` : ''].filter(Boolean)
     const rows = properties.map(({ alias, editor, required, perCulture, ...limits }) => {

@@ -81,7 +81,8 @@ export function fit(help: string): string {
 
 /** JSON with colours, for a terminal only: a file or a program must get the text as it is. */
 export function json(text: string): string {
-  if (!process.stdout.isTTY) return text
+  // Nobody reads a megabyte for its colours, and a string that long is too much for the pattern below.
+  if (!process.stdout.isTTY || text.length > 1_000_000) return text
   // styleText looks at the environment on every call, and a response can hold 100,000 values.
   const [key, string, number, word] = (['blue', 'green', 'yellow', 'magenta'] as const).map((colour) => style(colour)('\0').split('\0'))
   return text.replace(/("(?:\\.|[^"\\])*")(:)?|-?\d[\d.eE+-]*|true|false|null/g, (token, quoted?: string, colon?: string) => {
@@ -90,8 +91,18 @@ export function json(text: string): string {
   })
 }
 
-/** Umbraco content can hold control characters. A terminal must show them, not obey them. */
+/** Text from Umbraco can hold control characters. A terminal must not obey them, so they go before the text gets its colours. */
+export const clean = (text: string) => text.replace(/[\t\r\n]+/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '')
+
+/** The same for every text in a value. */
+export function cleanAll<T>(value: T): T {
+  if (typeof value === 'string') return clean(value) as T
+  if (Array.isArray(value)) return value.map(cleanAll) as T
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [clean(k), cleanAll(v)])) as T
+  return value
+}
+
 export const oneLine = (text: string, max: number) => {
-  const flat = text.replace(/\s+/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
+  const flat = clean(text.replace(/\s+/g, ' '))
   return flat.length > max ? `${flat.slice(0, Math.max(1, max - 3))}...` : flat
 }

@@ -3,10 +3,12 @@ import { existsSync, readFileSync } from 'node:fs'
 import { basename, extname } from 'node:path'
 import type { Catalog } from './catalog.ts'
 import { type Client, managementApi, type Query } from './client.ts'
-import { CliError } from './errors.ts'
+import { assertLinksExist, expand, incompleteBlocks, lost, mismatches, shortForm } from './check.ts'
+import { projectSite } from './config.ts'
+import { CliError, Exit } from './errors.ts'
 import { apply, type WriteOptions } from './plan.ts'
 import { type ContentType, each, Model, valueSchemas } from './schema.ts'
-import { bold, columns, dim, oneLine, state } from './style.ts'
+import { bold, clean, columns, dim, oneLine, state } from './style.ts'
 import { type Assignment, change, diff, parseAssignment } from './values.ts'
 
 export type Kind = 'document' | 'media' | 'element'
@@ -29,16 +31,31 @@ export interface ContentOptions extends WriteOptions {
   publish?: boolean
 }
 
+/** The name of an item, or of a folder, which has no variants. */
+const nameOf = (item: any): string => clean(item.variants?.[0]?.name ?? item.name ?? item.id)
+
 const url = (kind: Kind, rest: string) => `${managementApi}/${kind}/${rest}`
+
+/** The path in an address or a path. An address of another site does not count for this one. */
+function sitePath(client: Client, reference: string): string {
+  if (/^[a-z]:[\\/]/i.test(reference)) throw new CliError(`"${reference}" is a Windows path. Git Bash turns /path into one: set MSYS_NO_PATHCONV=1, or use an id.`)
+  if (!URL.canParse(reference)) return reference
+  const { origin, pathname } = new URL(reference)
+  if (origin === client.site.origin || !/^https?:/.test(origin)) return pathname
+  const other = projectSite(origin)
+  if (other) throw new CliError(`${origin} is the site "${other}", and this is ${client.site.name}. Add --site ${other}.`)
+  client.note(`${origin} is not the address of ${client.site.name} (${client.site.origin}). Looking there for ${pathname}`)
+  return pathname
+}
 
 /** Finds an item by id, by a backoffice or site address, or by its path on the site such as /articles/. */
 export async function locate(client: Client, catalog: Catalog, reference: string, options: { culture?: string; kinds?: Kind[] } = {}): Promise<Target> {
+  const path = sitePath(client, reference)
   let id = guid.exec(reference)?.[0]
   if (!id) {
-    const path = URL.canParse(reference) ? new URL(reference).pathname : reference
     if (!path.startsWith('/')) throw new CliError(`"${reference}" is not an id or a path. Use "umb find ${reference}" to get the id.`)
     const found = await deliveryItem(client, path, { culture: options.culture }, [404, 401])
-    if (!found) throw new CliError(`The Delivery API has nothing published at ${path}${options.culture ? ` in ${options.culture}` : ''}. Use "umb find" or "umb tree" to get the id${options.culture ? '' : ', or add --culture for a path in another language'}.`)
+    if (!found) throw new CliError(`The Delivery API shows nothing published at ${path}${options.culture ? ` in ${options.culture}` : ''}. Use "umb find" or "umb tree" to get the id${options.culture ? '' : ', or add --culture for a path in another language'}.`)
     id = found.id as string
   }
   for (const kind of options.kinds ?? kinds) {
@@ -46,7 +63,7 @@ export async function locate(client: Client, catalog: Catalog, reference: string
     const reply = await client.request('GET', url(kind, id), { tolerate: [404] })
     if (reply.status === 200) return { kind, id, item: reply.data }
   }
-  throw new CliError(`No ${(options.kinds ?? kinds).join(', ')} with id ${id}.`)
+  throw new CliError(`No ${(options.kinds ?? kinds).join(', ')} with id ${id}. For anything else, such as a type, find the operation with "umb api <words>".`)
 }
 
 /** One published item from the Delivery API, by path or id. */
@@ -56,7 +73,7 @@ export async function deliveryItem(
   options: { culture?: string; startItem?: string; preview?: boolean; media?: boolean; expand?: string; fields?: string },
   tolerate: number[] = [],
 ): Promise<any | undefined> {
-  const path = reference.replace(/^\/|\/$/g, '')
+  const path = sitePath(client, reference).replace(/^\/|\/$/g, '')
   const reply = await client.request('GET', `/umbraco/delivery/api/v2/${options.media ? 'media' : 'content'}/item/${path || '%2F'}`, {
     query: { expand: options.expand, fields: options.fields },
     headers: deliveryHeaders(options),
@@ -134,31 +151,53 @@ function readChanges(args: string[], properties: any[], type: ContentType, cultu
   })
 }
 
-const jsonType = (value: unknown) => (value === null ? 'null' : Array.isArray(value) ? 'array' : Number.isInteger(value) ? 'integer' : typeof value)
+/** The value a change belongs to, as the item has it now. */
+const entryOf = (values: any[], c: ValueChange) => values.find((v) => v.alias === c.alias && (v.culture ?? null) === c.culture && (v.segment ?? null) === c.segment)
 
-/** Umbraco answers 200 to a value of the wrong type and can store nothing, which loses the old value. */
-async function checkValueTypes(client: Client, catalog: Catalog, changes: ValueChange[]) {
-  const whole = changes.filter((c) => !c.inside)
-  const schemas = await valueSchemas(client, catalog, whole.map((c) => c.property.dataType.id))
-  for (const c of whole) {
-    const allowed: string[] = [schemas.get(c.property.dataType.id)?.type ?? []].flat()
-    if (!allowed.length) continue
-    const fits = (value: unknown) => allowed.includes(jsonType(value)) || (jsonType(value) === 'integer' && allowed.includes('number'))
-    if (!c.json && !fits(c.value)) {
-      try {
-        const parsed = JSON.parse(c.value as string)
-        if (fits(parsed)) c.value = parsed
-      } catch {
-        // Reported below.
+/** Text for a value that is not text: JSON, HTML for rich text, or ids for a picker. */
+async function readShortForms(client: Client, schemas: Map<string, any>, changes: ValueChange[], values: any[]) {
+  for (const c of changes) {
+    const schema = schemas.get(c.property.dataType.id)
+    if (c.inside || c.json || !schema || !mismatches(schema, c.value).length) continue
+    try {
+      const parsed = JSON.parse(c.value as string)
+      if (!mismatches(schema, parsed).length) {
+        c.value = parsed
+        continue
       }
+    } catch {
+      // Not JSON.
     }
-    if (!fits(c.value)) throw new CliError(`${c.alias} takes ${allowed.join(' or ')}, not ${jsonType(c.value)}. Run "umb schema ${'<type>'}.${c.alias}" for the format, and pass JSON with ${c.alias}:=...`)
+    c.value = await expand(client, schema, c.alias, c.value as string, entryOf(values, c)?.value)
   }
+}
+
+/** Umbraco answers 200 to a value that does not fit and can store nothing, which loses the old value. */
+async function checkValues(client: Client, type: ContentType, schemas: Map<string, any>, changes: ValueChange[], before: any[], after: any[]): Promise<string[]> {
+  const warnings: string[] = []
+  for (const c of changes) {
+    const old = entryOf(before, c)?.value
+    const { value } = entryOf(after, c)
+    const schema = schemas.get(c.property.dataType.id)
+    const known = mismatches(schema, old)
+    const wrong = mismatches(schema, value).filter((m) => !known.includes(m))
+    if (wrong.length) throw new CliError(`${label(c)}: ${wrong.slice(0, 5).join('; ')}. Run "umb schema ${type.alias}.${c.alias}" for the format, and write ${shortForm(c.alias, schema) ? `${shortForm(c.alias, schema)} or ` : ''}JSON with ${c.alias}:=...`)
+    await assertLinksExist(client, label(c), old, value)
+    warnings.push(...incompleteBlocks(label(c), value).filter((w) => !incompleteBlocks(label(c), old).includes(w)))
+  }
+  return warnings
+}
+
+/** Reads the item back, because Umbraco can answer 200 and leave a value out. */
+async function assertKept(client: Client, kind: Kind, id: string, changes: ValueChange[], sent: any[]) {
+  const stored = await client.get(`${kind}/${id}`)
+  const gone = changes.filter((c) => lost(entryOf(sent, c)?.value, entryOf(stored.values, c)?.value)).map(label)
+  if (gone.length) throw new CliError(`Umbraco saved ${kind} ${id}, but did not keep all of ${gone.join(', ')}. Look at it with "umb get ${id}".${kind === 'media' ? '' : ' Nothing is published.'}`, Exit.refused)
 }
 
 function applyValues(values: any[], changes: ValueChange[]) {
   for (const c of changes) {
-    let entry = values.find((v) => v.alias === c.alias && (v.culture ?? null) === c.culture && (v.segment ?? null) === c.segment)
+    let entry = entryOf(values, c)
     if (!entry) values.push((entry = { culture: c.culture, segment: c.segment, alias: c.alias, value: null }))
     if (c.inside) {
       if (!entry.value || typeof entry.value !== 'object') throw new CliError(`${label(c)} has no value to change inside. Set the whole value with ${label(c)}:=...`)
@@ -194,7 +233,29 @@ function culturesToPublish(item: any, culture: string | undefined, changed: (str
   const named = [...new Set(changed.filter((c) => c !== null))]
   if (named.length && !changed.includes(null)) return named
   const live = item.variants.filter((v: any) => /^Published/.test(v.state ?? '')).map((v: any) => v.culture)
-  return [...new Set<string>([...named, ...live])]
+  const cultures = [...new Set<string>([...named, ...live])]
+  if (!cultures.length) throw new CliError(`Nothing of it is live yet, so say which culture to publish with --culture. It has: ${all.filter(Boolean).join(', ')}.`)
+  return cultures
+}
+
+/** The culture as the item writes it. */
+function cultureOf(item: any, culture: string): string {
+  const all: string[] = [...new Set<string>(item.variants.map((v: any) => v.culture).filter(Boolean))]
+  const same = all.find((c) => c.toLowerCase() === culture.toLowerCase())
+  if (same) return same
+  const close = all.find((c) => c.toLowerCase().startsWith(`${culture.toLowerCase()}-`))
+  throw new CliError(`There is no ${culture} version. ${close ? `Did you mean ${close}?` : `It has: ${all.join(', ') || 'one version for all cultures'}. "umb set" with --culture ${culture} --name "..." creates one.`}`)
+}
+
+/** What visitors do not see yet: the drafts of these cultures next to what is live. Nothing when it was never live. */
+async function unpublished(client: Client, kind: Kind, { id, item }: Target, cultures: (string | null)[]): Promise<string[] | undefined> {
+  const reply = await client.request('GET', url(kind, `${id}/published`), { tolerate: [404] })
+  if (reply.status !== 200) return undefined
+  const part = (from: any) => ({
+    values: from.values.filter((v: any) => !v.culture || cultures.includes(v.culture)).map(({ alias, culture, segment, value }: any) => ({ alias, culture, segment, value })),
+    variants: from.variants.filter((v: any) => cultures.includes(v.culture ?? null)).map(({ culture, segment, name }: any) => ({ culture, segment, name })),
+  })
+  return diff(part(reply.data), part(item))
 }
 
 function assertPublishable(kind: Kind) {
@@ -204,15 +265,19 @@ function assertPublishable(kind: Kind) {
 export async function set(client: Client, catalog: Catalog, target: Target, args: string[], options: ContentOptions) {
   const { kind, id, item } = target
   if (options.publish) assertPublishable(kind)
+  // With --name the culture can be a new one.
+  if (options.culture && !(options.name && !item.variants.some((v: any) => v.culture?.toLowerCase() === options.culture!.toLowerCase()))) options = { ...options, culture: cultureOf(item, options.culture) }
   const { type, properties } = await loadType(client, kind, item[typeKey[kind]].id)
   const changes = readChanges(args, properties, type, options.culture)
   if (!changes.length && !options.name) throw new CliError('Nothing to change. Pass alias=value, or --name.')
-  await checkValueTypes(client, catalog, changes)
+  const schemas = await valueSchemas(client, catalog, changes.map((c) => c.property.dataType.id))
+  await readShortForms(client, schemas, changes, item.values)
 
   const put = catalog.need(`Put${operationName[kind]}ById`)
   const before = catalog.project(put.api, put.body?.schema, item)
   const after = structuredClone(before)
   applyValues(after.values, changes)
+  const warnings = await checkValues(client, type, schemas, changes, before.values, after.values)
 
   const touched = type.variesByCulture ? [...new Set([...changes.map((c) => c.culture), ...(options.name && options.culture ? [options.culture] : [])])] : [null]
   if (options.name) {
@@ -223,7 +288,7 @@ export async function set(client: Client, catalog: Catalog, target: Target, args
     else after.variants.push({ culture, segment: null, name: options.name })
   }
   for (const culture of touched) {
-    if (culture && !after.variants.some((v: any) => v.culture === culture)) throw new CliError(`There is no ${culture} version yet. Add --culture ${culture} --name "..." to create it.`)
+    if (culture && !after.variants.some((v: any) => v.culture === culture)) cultureOf(item, culture)
   }
 
   const details = diff(before, after)
@@ -233,8 +298,13 @@ export async function set(client: Client, catalog: Catalog, target: Target, args
   }
   const cultures = options.publish ? culturesToPublish(item, options.culture, touched) : []
   if (options.publish) client.assertAccess('PUT', url(kind, `${id}/publish`))
+  // Publishing takes the whole draft, so it can take along what somebody else has not finished.
+  const pending = item.variants.some((v: any) => v.state === 'PublishedPendingChanges' && cultures.includes(v.culture ?? null))
+  const earlier = pending ? await unpublished(client, kind, target, cultures) : undefined
+  const along = earlier?.length ? ['', 'Publishing also takes these earlier draft changes live:', ...earlier] : []
   const notes = options.yes ? [] : await validationNotes(client, catalog, kind, after, touched, id)
-  const name = item.variants[0]?.name
+  if (options.yes) for (const line of [...warnings, ...(along.length ? along.slice(1) : [])]) client.note(clean(line))
+  const name = nameOf(item)
   const done = await apply(
     client,
     {
@@ -242,12 +312,13 @@ export async function set(client: Client, catalog: Catalog, target: Target, args
       method: 'PUT',
       path: url(kind, id),
       options: { json: after },
-      details: [...details, ...notes],
-      fingerprint: [after, cultures],
+      details: [...details, ...(warnings.length ? ['', ...warnings] : []), ...along, ...notes],
+      fingerprint: [after, cultures, along],
     },
     options,
   )
   if (!done) return
+  if (changes.length) await assertKept(client, kind, id, changes, after.values)
   if (options.publish) await publishNow(client, kind, id, cultures, 'It is saved as a draft.')
   console.log(`${options.publish ? 'Saved and published' : 'Saved'} "${name}" (${id}).${options.publish || kind === 'media' ? '' : ` It is a draft until you run: umb publish ${id}`}`)
 }
@@ -263,22 +334,36 @@ async function publishNow(client: Client, kind: Kind, id: string, cultures: (str
   }
 }
 
+/** Library items live in folders, which are not items themselves. */
+async function elementFolder(client: Client, id: string): Promise<{ id: string; item: any }> {
+  const reply = guid.test(id) ? await client.request('GET', url('element', `folder/${id}`), { tolerate: [404] }) : undefined
+  if (reply?.status !== 200) throw new CliError(`There is no library folder "${id}". "umb tree --kind element" shows the ids.`)
+  return { id, item: reply.data }
+}
+
 export async function create(client: Client, catalog: Catalog, typeName: string, args: string[], options: ContentOptions & { parent?: string; kind?: Kind }) {
   const kind = options.kind ?? 'document'
   if (options.publish) assertPublishable(kind)
+  if (/^(document|media|member|data)-type$|^(template|dictionary|webhook|language|member)$/i.test(typeName)) {
+    const operation = `Post${typeName.replace(/(?:^|-)(\w)/g, (_, c) => c.toUpperCase())}`
+    throw new CliError(`"umb create" adds content of a type. To add a ${typeName}, see "umb api ${operation}" and run "umb call ${operation}".`)
+  }
   if (!options.name) throw new CliError('Give the new item a name with --name.')
   if (!options.parent) throw new CliError('Say where it goes with --parent <id or path>, or --parent root.')
   const typeId = guid.test(typeName) ? typeName : (await Model.load(client, catalog, typeKind[kind])).find(typeName).id
   const { type, properties } = await loadType(client, kind, typeId)
   if (type.variesByCulture && !options.culture) throw new CliError(`${type.alias} varies by culture. Add --culture.`)
   const changes = readChanges(args, properties, type, options.culture)
-  await checkValueTypes(client, catalog, changes)
-  const parent = options.parent === 'root' ? null : await locate(client, catalog, options.parent, { culture: options.culture, kinds: [kind] })
+  const parent = options.parent === 'root' ? null : kind === 'element' ? await elementFolder(client, options.parent) : await locate(client, catalog, options.parent, { culture: options.culture, kinds: [kind] })
   const culture = type.variesByCulture ? options.culture! : null
   for (const c of changes) if (c.culture && c.culture !== culture) throw new CliError(`Create the ${culture} version first, then add ${c.culture} with "umb set".`)
 
+  const schemas = await valueSchemas(client, catalog, changes.map((c) => c.property.dataType.id))
+  await readShortForms(client, schemas, changes, [])
   const values: any[] = []
   applyValues(values, changes)
+  const warnings = await checkValues(client, type, schemas, changes, [], values)
+  if (options.yes) for (const line of warnings) client.note(clean(line))
   const body: any = {
     parent: parent && { id: parent.id },
     [typeKey[kind]]: { id: typeId },
@@ -292,56 +377,82 @@ export async function create(client: Client, catalog: Catalog, typeName: string,
   const done = await apply(
     client,
     {
-      title: `Create ${type.alias} "${options.name}" under ${parent ? `"${parent.item.variants[0]?.name}" (${parent.id})` : 'the root'}${options.publish ? ', then publish it' : ''}`,
+      title: `Create ${type.alias} "${options.name}" under ${parent ? `"${nameOf(parent.item)}" (${parent.id})` : 'the root'}${options.publish ? ', then publish it' : ''}`,
       method: 'POST',
       path: `${managementApi}/${kind}`,
       options: { json: { ...body, id } },
-      details: [...diff({}, Object.fromEntries(values.map((v) => [label(v), v.value]))), ...notes],
+      details: [...diff({}, Object.fromEntries(values.map((v) => [label(v), v.value]))), ...(warnings.length ? ['', ...warnings] : []), ...notes],
       fingerprint: [body, options.publish ?? false],
     },
     options,
   )
   if (!done) return
+  if (changes.length) await assertKept(client, kind, id, changes, values)
   if (options.publish) await publishNow(client, kind, id, [culture], `It is created as a draft (${id}).`)
   console.log(`Created${options.publish ? ' and published' : ''} "${options.name}" (${id}).${options.publish || kind === 'media' ? '' : ` It is a draft until you run: umb publish ${id}`}`)
 }
 
-/** How many items point here. Worth knowing before it goes away. */
-async function references(client: Client, kind: Kind, id: string): Promise<string[]> {
-  const reply = await client.request('GET', url(kind, `${id}/referenced-by`), { query: { take: 5 }, tolerate: [404] })
-  const { total = 0, items = [] } = reply.status === 200 ? reply.data : {}
-  return total ? [`${total} item${total === 1 ? '' : 's'} refer to it: ${items.map((i: any) => i.name ?? i.id).join(', ')}${total > items.length ? ', ...' : ''}`] : ['No other item refers to it.']
+/** What points here and what is below. Worth knowing before it goes away. */
+async function consequences(client: Client, catalog: Catalog, kind: Kind, id: string, below: string): Promise<string[]> {
+  const ask = async (path: string, query: Query) => {
+    const reply = await client.request('GET', `${managementApi}/${path}`, { query, tolerate: [403, 404] })
+    return reply.status === 200 ? (reply.data as { total: number; items: any[] }) : { total: 0, items: [] }
+  }
+  const inside = catalog.operations.some((o) => o.path === url(kind, '{id}/referenced-descendants'))
+  const [direct, children, descendants] = await Promise.all([
+    ask(`${kind}/${id}/referenced-by`, { take: 5 }),
+    ask(`tree/${kind}/children`, { parentId: id, take: 5 }),
+    inside ? ask(`${kind}/${id}/referenced-descendants`, { take: 5 }) : { total: 0, items: [] },
+  ])
+  const list = ({ total, items }: { total: number; items: any[] }) => `${items.map((i) => i.name ?? i.variants?.[0]?.name ?? i.id).join(', ')}${total > items.length ? ', ...' : ''}`
+  const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`)
+  return [
+    direct.total ? `${count(direct.total, 'item refers', 'items refer')} to it: ${list(direct)}` : 'No other item refers to it.',
+    ...(children.total ? [`${count(children.total, 'item', 'items')} directly below: ${list(children)}`, below] : []),
+    ...(descendants.total ? [`Other items refer to ${count(descendants.total, 'item', 'items')} below it.`] : []),
+  ]
 }
 
 export async function publish(client: Client, target: Target, options: ContentOptions) {
   const { kind, id, item } = target
   assertPublishable(kind)
   const drafts = item.variants.filter((v: any) => v.state !== 'Published' && v.state !== 'NotCreated').map((v: any) => v.culture ?? null)
-  const cultures = options.culture ? culturesToPublish(item, options.culture) : [...new Set<string | null>(drafts)]
+  const varies = item.variants.some((v: any) => v.culture)
+  const cultures: (string | null)[] = options.culture && varies ? [cultureOf(item, options.culture)] : [...new Set<string | null>(drafts)]
   if (!cultures.length) {
     console.log('Nothing to publish: there are no unpublished changes.')
     return
   }
-  const title = `Publish ${kind} "${item.variants[0]?.name}" (${id})${cultures[0] === null ? '' : ` in ${cultures.join(', ')}`}`
-  const done = await apply(client, { title, method: 'PUT', path: url(kind, `${id}/publish`), options: { json: publishBody(cultures) }, fingerprint: [cultures, item.values, item.variants.map((v: any) => v.name)] }, options)
-  if (done) console.log(`Published "${item.variants[0]?.name}" (${id}).`)
+  const name = nameOf(item)
+  const title = `Publish ${kind} "${name}" (${id})${cultures[0] === null ? '' : ` in ${cultures.join(', ')}`}`
+  // Only a plan needs this, and it is one more request.
+  const changed = options.yes && options.plan === undefined ? [] : await unpublished(client, kind, target, cultures)
+  const details = changed ?? ['It is not live yet, so all of it goes live.']
+  const done = await apply(client, { title, method: 'PUT', path: url(kind, `${id}/publish`), options: { json: publishBody(cultures) }, details, fingerprint: [cultures, item.values, item.variants.map((v: any) => v.name), details] }, options)
+  if (done) console.log(`Published "${name}" (${id}).`)
 }
 
-export async function unpublish(client: Client, target: Target, options: ContentOptions) {
+export async function unpublish(client: Client, catalog: Catalog, target: Target, options: ContentOptions) {
   const { kind, id, item } = target
   assertPublishable(kind)
-  const title = `Unpublish ${kind} "${item.variants[0]?.name}" (${id})${options.culture ? ` in ${options.culture}` : ''}`
-  const details = options.yes ? [] : await references(client, kind, id)
-  const done = await apply(client, { title, method: 'PUT', path: url(kind, `${id}/unpublish`), options: { json: { cultures: options.culture ? [options.culture] : null } }, details }, options)
-  if (done) console.log(`Unpublished "${item.variants[0]?.name}" (${id}).`)
+  const culture = options.culture && cultureOf(item, options.culture)
+  const title = `Unpublish ${kind} "${nameOf(item)}" (${id})${culture ? ` in ${culture}` : ''}`
+  const details = options.yes && options.plan === undefined ? [] : await consequences(client, catalog, kind, id, 'Everything below goes offline too.')
+  const done = await apply(client, { title, method: 'PUT', path: url(kind, `${id}/unpublish`), options: { json: { cultures: culture ? [culture] : null } }, details, fingerprint: [culture, item.values, item.variants, details] }, options)
+  if (done) console.log(`Unpublished "${nameOf(item)}" (${id}).`)
 }
 
-export async function trash(client: Client, target: Target, options: ContentOptions) {
+export async function trash(client: Client, catalog: Catalog, target: Target, options: ContentOptions) {
   const { kind, id, item } = target
-  const title = `Move ${kind} "${item.variants[0]?.name}" (${id}) and everything below it to the recycle bin`
-  const details = options.yes ? [] : await references(client, kind, id)
-  const done = await apply(client, { title, method: 'PUT', path: url(kind, `${id}/move-to-recycle-bin`), details }, options)
-  if (done) console.log(`Moved "${item.variants[0]?.name}" (${id}) to the recycle bin.`)
+  if (item.isTrashed) throw new CliError(`"${nameOf(item)}" is in the recycle bin already.`)
+  const title = `Move ${kind} "${nameOf(item)}" (${id}) and everything below it to the recycle bin`
+  const details = options.yes && options.plan === undefined ? [] : await consequences(client, catalog, kind, id, 'Everything below goes along.')
+  const done = await apply(client, { title, method: 'PUT', path: url(kind, `${id}/move-to-recycle-bin`), details, fingerprint: [item.values, item.variants, details] }, options)
+  if (!done) return
+  console.log(`Moved "${nameOf(item)}" (${id}) to the recycle bin.`)
+  const restore = catalog.find(`PutRecycleBin${operationName[kind]}ByIdRestore`)
+  const parent = restore && (await client.request('GET', `${managementApi}/recycle-bin/${kind}/${id}/original-parent`, { tolerate: [400, 403, 404] }))
+  if (parent?.status === 200) console.log(`To put it back: umb call ${restore!.id} id=${id} --body '${JSON.stringify({ target: parent.data?.id ? { id: parent.data.id } : null })}'`)
 }
 
 export async function upload(client: Client, catalog: Catalog, file: string, args: string[], options: ContentOptions & { parent?: string; type?: string }) {
@@ -352,7 +463,8 @@ export async function upload(client: Client, catalog: Catalog, file: string, arg
   if (!picked) throw new CliError(`No media type ${options.type ? `"${options.type}" ` : ''}takes .${extension} files. Allowed here: ${allowed.map((t) => t.name).join(', ') || 'none'}.`)
   const { type, properties } = await loadType(client, 'media', picked.id)
   const changes = readChanges(args, properties, type, options.culture)
-  await checkValueTypes(client, catalog, changes)
+  const schemas = await valueSchemas(client, catalog, changes.map((c) => c.property.dataType.id))
+  await readShortForms(client, schemas, changes, [])
   const parent = options.parent && options.parent !== 'root' ? await locate(client, catalog, options.parent, { kinds: ['media'] }) : null
   const bytes = readFileSync(file)
   const name = options.name ?? basename(file, extname(file))
@@ -360,22 +472,24 @@ export async function upload(client: Client, catalog: Catalog, file: string, arg
   const id = randomUUID()
   const values: any[] = [{ alias: 'umbracoFile', culture: null, segment: null, value: { temporaryFileId } }]
   applyValues(values, changes)
+  await checkValues(client, type, schemas, changes, [], values)
   const body = { id, parent: parent && { id: parent.id }, mediaType: { id: picked.id }, values, variants: [{ culture: null, segment: null, name }] }
   const path = `${managementApi}/media`
-  client.assertAccess('POST', path)
-  if (options.yes) {
+  const prepare = () => {
     const form = new FormData()
     form.set('Id', temporaryFileId)
     form.set('File', new Blob([bytes]), basename(file))
-    await client.request('POST', `${managementApi}/temporary-file`, { form })
+    return client.request('POST', `${managementApi}/temporary-file`, { form })
   }
   const done = await apply(
     client,
     {
-      title: `Upload ${basename(file)} (${bytes.length} bytes) as ${type.alias} "${name}" under ${parent ? `"${parent.item.variants[0]?.name}"` : 'the media root'}`,
+      title: `Upload ${basename(file)} (${bytes.length} bytes) as ${type.alias} "${name}" under ${parent ? `"${nameOf(parent.item)}"` : 'the media root'}`,
       method: 'POST',
       path,
       options: { json: body },
+      prepare,
+      details: diff({}, Object.fromEntries(values.slice(1).map((v) => [label(v), v.value]))),
       fingerprint: [bytes.toString('base64'), name, parent?.id, picked.id, args],
     },
     options,
@@ -394,10 +508,11 @@ function listItem(item: any) {
     id: item.id as string,
     name: (item.name ?? (names.length === 1 ? names[0] : variants.map((v) => `${v.name} (${v.culture})`).join(' / '))) as string,
     ...(states.length ? { state: states.join(', ') } : {}),
+    ...(item.isTrashed ? { isTrashed: true as const } : {}),
   }
 }
 
-const searchable = ['document', 'media', 'element', 'document-type', 'media-type', 'data-type', 'member', 'template', 'dictionary']
+const searchable = ['document', 'media', 'element', 'document-type', 'media-type', 'data-type', 'member', 'template']
 
 export interface Found {
   kind: string
@@ -409,7 +524,7 @@ export interface Found {
 
 export async function find(client: Client, catalog: Catalog, query: string, options: { kind?: string; take?: number }): Promise<Found[]> {
   const offered = searchable.filter((k) => catalog.operations.some((o) => o.path === `${managementApi}/item/${k}/search`))
-  if (options.kind && !offered.includes(options.kind)) throw new CliError(`Cannot search "${options.kind}". Use one of: ${offered.join(', ')}.`)
+  if (options.kind && !offered.includes(options.kind)) throw new CliError(`Cannot search "${options.kind}". Use one of: ${offered.join(', ')}.${options.kind === 'dictionary' ? ' "umb tree --kind dictionary" lists them.' : ''}`)
   const wanted = options.kind ? [options.kind] : offered.filter((k) => k !== 'member')
   const found = await Promise.all(
     wanted.map(async (kind): Promise<Found> => {
@@ -426,7 +541,7 @@ export function renderFound(found: Found[]): string {
     if (f.denied) console.error(`This API user may not search ${f.kind}.`)
     if (f.total > f.items.length) console.error(`${f.total - f.items.length} more ${f.kind} results, see them with --kind ${f.kind} --take ${f.total}`)
   }
-  return columns(found.flatMap((f) => f.items.map((i) => [f.kind, i.name, i.state ? state(i.state) : '', dim(i.id)]))).join('\n')
+  return columns(found.flatMap((f) => f.items.map((i) => [f.kind, i.name, [i.state && state(i.state), i.isTrashed && i.state !== 'Trashed' && dim('in the recycle bin')].filter(Boolean).join(', '), dim(i.id)]))).join('\n')
 }
 
 export interface Branch extends ReturnType<typeof listItem> {
@@ -485,7 +600,7 @@ export function renderItem(client: Client, item: Awaited<ReturnType<typeof summa
     return line
   }
   return [
-    ...names.map(([culture, name], i) => [bold(name), culture && dim(culture.slice(1)), states[i] && state(states[i][1])].filter(Boolean).join('  ')),
+    ...names.map(([culture, name], i) => [bold(name), culture && dim(culture.replace(/^@/, '')), states[i] && state(states[i][1])].filter(Boolean).join('  ')),
     dim(`${item.type}  ${item.id}${item.isTrashed ? '  in the recycle bin' : ''}`),
     ...item.urls.map((u) => (URL.canParse(u) ? u : client.site.origin + u)),
     editorUrl(client, item.kind, item.id),

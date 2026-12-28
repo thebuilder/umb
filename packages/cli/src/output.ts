@@ -3,7 +3,7 @@ import { fstatSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { json } from './style.ts'
-import { pick } from './values.ts'
+import { missing, pick } from './values.ts'
 
 /** Agents' shells cut output at around 30,000 characters, usually without saying what is missing. */
 const limit = 24_000
@@ -29,12 +29,18 @@ const isFile = () => {
   }
 }
 
+/** JSON.stringify leaves these as they are, and some terminals take them as the start of a command. */
+const escape = (text: string) => text.replace(/[\u007f-\u009f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+/** A text response goes to a file or a program unchanged, and to a terminal without control characters. */
+const plain = (text: string) => (process.stdout.isTTY ? text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '') : text)
+
 /** Shows long text in the pager, as git does. */
 function page(text: string) {
   if (text.split('\n').length < (process.stdout.rows ?? 40)) return console.log(text)
   const pager = process.env.PAGER || 'less'
   const shown = spawnSync(pager, { input: `${text}\n`, stdio: ['pipe', 'inherit', 'inherit'], shell: true, env: { LESS: 'FIRX', ...process.env } })
-  if (shown.error || shown.status === 127 || (shown.status && process.platform === 'win32')) console.log(text)
+  // Leaving the pager before the end closes the pipe. That is not a failure.
+  if ((shown.error && (shown.error as NodeJS.ErrnoException).code !== 'EPIPE') || shown.status === 127 || (shown.status && process.platform === 'win32')) console.log(text)
 }
 
 /**
@@ -44,8 +50,13 @@ function page(text: string) {
  */
 export function print(data: unknown, options: OutputOptions = {}, text?: () => string) {
   const asText = text && !options.json && !options.pick
-  const value = options.pick ? pick(data, options.pick.split(',').map((p) => p.trim())) : data
-  const output = asText ? text() : typeof value === 'string' ? value : json(JSON.stringify(value, null, process.stdout.isTTY ? 2 : undefined) ?? '')
+  const paths = options.pick?.split(',').map((p) => p.trim())
+  const value = paths ? pick(data, paths) : data
+  for (const path of paths ?? []) {
+    const has = missing(data, path)
+    if (has) console.error(`Nothing here has "${path}".${has.length ? ` There is: ${has.join(', ')}.` : ''}`)
+  }
+  const output = asText ? text() : typeof value === 'string' ? plain(value) : json(escape(JSON.stringify(value, null, process.stdout.isTTY ? 2 : undefined) ?? ''))
   if (!output) return
   if (process.stdout.isTTY && !options.all) return page(output)
   if (output.length <= limit || options.all || isFile()) return console.log(output)

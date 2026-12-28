@@ -176,7 +176,7 @@ async function readFromSite(client: Client): Promise<Stored | undefined> {
 const bundled = (major: number) => fileURLToPath(new URL(`../catalog/${major}.json.gz`, import.meta.url))
 const readGzip = (path: string) => JSON.parse(gunzipSync(readFileSync(path)).toString('utf8')) as Stored
 
-/** A site in production mode serves no API documents, so the CLI carries Umbraco's own for each major. */
+/** Umbraco serves no API documents in ASP.NET's Production environment, so the CLI carries Umbraco's own for each major. */
 async function readBundled(client: Client): Promise<Stored> {
   const { version } = await client.get('server/information')
   const major = Number.parseInt(version, 10)

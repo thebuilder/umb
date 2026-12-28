@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, beforeEach, test } from 'node:test'
 
-// A stand-in for a site in production mode: it serves no API documents, so the CLI uses the bundled ones.
+// A stand-in for a live site: it serves no API documents, so the CLI uses the bundled ones.
 const id = '11111111-1111-1111-1111-111111111111'
 let requests: { method: string; url: string; authorization?: string; body: string }[] = []
 let tokens = 0
