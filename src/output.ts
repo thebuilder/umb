@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { fstatSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,6 +8,7 @@ import { pick } from './values.ts'
 const limit = 24_000
 
 export interface OutputOptions {
+  json?: boolean
   pick?: string
   all?: boolean
 }
@@ -26,21 +28,30 @@ const isFile = () => {
   }
 }
 
+/** Shows long text in the pager, as git does. */
+function page(text: string) {
+  if (text.split('\n').length < (process.stdout.rows ?? 40)) return console.log(text)
+  const pager = process.env.PAGER || 'less'
+  const shown = spawnSync(pager, { input: `${text}\n`, stdio: ['pipe', 'inherit', 'inherit'], shell: true, env: { LESS: 'FIRX', ...process.env } })
+  if (shown.error || shown.status === 127 || (shown.status && process.platform === 'win32')) console.log(text)
+}
+
 /**
- * Prints data to stdout. A result too long for an agent goes to a file instead, and stdout stays empty
- * so nothing downstream reads half of it.
+ * Prints a result. `text` writes it for reading; without it, or with --json or --pick, it is JSON.
+ * A person gets a pager for a long result. Anything else gets a file, with stdout left empty so nothing
+ * downstream reads half of it.
  */
-export function print(data: unknown, options: OutputOptions = {}) {
+export function print(data: unknown, options: OutputOptions = {}, text?: () => string) {
+  const asText = text && !options.json && !options.pick
   const value = options.pick ? pick(data, options.pick.split(',').map((p) => p.trim())) : data
-  const text = typeof value === 'string' ? value : JSON.stringify(value, null, process.stdout.isTTY ? 2 : undefined)
-  if (!text) return
-  if (text.length <= limit || options.all || isFile()) {
-    console.log(text)
-    return
-  }
-  const file = join(mkdtempSync(join(tmpdir(), 'umb-')), typeof value === 'string' ? 'result.txt' : 'result.json')
-  writeFileSync(file, text, { mode: 0o600 })
-  console.error(`The result has ${text.length} characters, so it is in ${file}`)
-  if (typeof value !== 'string') console.error(`Shape: ${outline(value).slice(0, 2000)}`)
+  const output = asText ? text() : typeof value === 'string' ? value : JSON.stringify(value, null, process.stdout.isTTY ? 2 : undefined)
+  if (!output) return
+  if (process.stdout.isTTY && !options.all) return page(output)
+  if (output.length <= limit || options.all || isFile()) return console.log(output)
+
+  const file = join(mkdtempSync(join(tmpdir(), 'umb-')), asText || typeof value === 'string' ? 'result.txt' : 'result.json')
+  writeFileSync(file, output, { mode: 0o600 })
+  console.error(`The result has ${output.length} characters, so it is in ${file}`)
+  if (!asText && typeof value !== 'string') console.error(`Shape: ${outline(value).slice(0, 2000)}`)
   console.error('Narrow it with --pick a,b.c or a smaller take, or print it with --all.')
 }

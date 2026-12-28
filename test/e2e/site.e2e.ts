@@ -21,7 +21,7 @@ let article: string
 /** Umbraco renumbers sort orders on every save, the backoffice's own too. */
 const withoutOrder = (value: unknown) => JSON.parse(JSON.stringify(value, (k, v) => (k === 'sortOrder' ? undefined : v)))
 
-before(() => assert.match(umb('status'), /Umbraco \d+/))
+before(() => assert.match(umb('status'), /Umbraco  \d+/))
 
 test('create, change, publish and trash an article', () => {
   const args = ['create', 'article', '--parent', parent, '--name', 'CLI article', 'title=First']

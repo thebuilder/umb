@@ -25,10 +25,12 @@ Set up (a person runs these)
   logout                       remove the saved credentials
   skill [directory]            print the agent skill, or write it into a skills directory
 
-A write shows its plan first and changes nothing. Add --yes to do it.
+A write shows its plan first. In a terminal it then asks. Elsewhere it changes nothing until you add --yes.
+Every command that reads takes --json, and --pick a,b.c for a few fields.
 Use --site <name or address> for another site in umb.json.
 "umb help <command>" has the details.
-Exit codes: 1 Umbraco refused, 2 wrong usage, 3 sign-in, 4 network, 5 access level.`
+Exit codes: 1 Umbraco refused, 2 wrong usage, 3 sign-in, 4 network, 5 access level.
+Report a problem: https://github.com/thebuilder/umbraco-cli/issues`
 
 const values = `Values
   title=Hello            text
@@ -37,10 +39,12 @@ const values = `Values
   body=@file.html        the content of a file (or - for stdin)
   grid.contentData[key=<id>].values[alias=heading].value=Hello    one place inside a value`
 
-const writes = `  --yes          do it. Without it, only the plan is shown
-  --plan <id>    with --yes: stop if the plan is no longer the one with this id`
+const writes = `  --yes          do it without asking
+  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --no-input     never ask, only show the plan`
 
-const output = `  --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
+const output = `  --json         JSON, also in a terminal
+  --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
   --all          print a long result instead of saving it to a file`
 
 const commands: Record<string, string> = {
@@ -58,24 +62,41 @@ This stops mistakes. The API user's own permissions in Umbraco are the real limi
 umb schema <type>.<property>
 
 Without arguments: every type with its properties, editors, allowed blocks and allowed children.
-With type.property: the JSON Schema for the value and the data type's settings.`,
-  find: `umb find <text> [--kind document|media|element|document-type|media-type|data-type|member|template|dictionary] [--take 10]`,
+With type.property: the JSON Schema for the value and the data type's settings.
+${output}`,
+  find: `umb find <text> [--kind document|media|element|document-type|media-type|data-type|member|template|dictionary] [--take 10]
+
+  umb find harbour --kind media
+${output}`,
   tree: `umb tree [id] [--media | --kind <resource>] [--depth 2] [--take 50]
 
---kind takes any resource with a tree, such as document-type, data-type or template.`,
+--kind takes any resource with a tree, such as document-type, data-type or template.
+
+  umb tree --depth 3
+  umb tree --kind document-type
+${output}`,
   get: `umb get <id or path> [--culture da-DK] [--raw] [--pick ...]
 
 Takes an id, a path on the site such as /articles/first, or an address copied from the backoffice.
-Shows the draft, in the notation "umb set" takes. --raw shows the Management API's own response.
+Shows the draft: a summary in a terminal, else JSON in the notation "umb set" takes. --raw is the
+Management API's own response.
+
+  umb get /articles/first
+  umb get <id> --json --pick name,values.title
 ${output}`,
   set: `umb set <id or path> alias=value ... [--culture da-DK] [--name "New name"] [--publish]
 
 Changes these values and leaves the rest as they are.
+
+  umb set /articles/first title="New title" --publish
+
 ${values}
 
 ${writes}
   --publish      publish the changed cultures afterwards`,
   create: `umb create <type alias> --parent <id, path or root> --name <name> alias=value ... [--culture en-US] [--publish] [--kind document|element|media]
+
+  umb create article --parent /articles/ --name "Second" title="Second"
 
 ${values}
 
@@ -115,11 +136,17 @@ umb api <words> [--take 20]
 umb api <operation id> [--response]
 
 Lists the operation groups, searches the operations, or shows one with its parameters and body. The list
-comes from the site, so it fits its version and includes APIs from packages. --refresh reads it again.`,
+comes from the site, so it fits its version and includes APIs from packages. --refresh reads it again.
+
+  umb api redirect
+  umb api PutDocumentById
+${output}`,
   call: `umb call <operation id> name=value ... [--body <json, file or ->]
 umb call <METHOD> </umbraco/... path> [name=value ...] [--body ...]
 
 Calls any operation. Path, query and header parameters go by name. Repeat a name for a list.
+
+  umb call GetRedirectManagement take=5
 ${writes}
 ${output}`,
   skill: `umb skill [skills directory]

@@ -37,17 +37,24 @@ umb get /articles/harbour-mornings
 umb set /articles/harbour-mornings title="Harbour evenings"
 ```
 
-The last command changes nothing yet. It shows a plan:
+The last command shows what it would change, and asks:
 
 ```
-Plan 072fe3f7 for local (https://localhost:44300)
 Update document "Harbour mornings" (e0000000-0000-0000-0000-000000000003)
+on local (https://localhost:44300)
+
 values[title].value
   - "Harbour mornings"
   + "Harbour evenings"
 
-Nothing is changed yet. To do it, add: --yes --plan 072fe3f7
+Do it? [y/N]
 ```
+
+An agent, a script or a pipe is not asked. It gets the plan and its id, and nothing changes until it runs
+the command again with `--yes --plan <id>`. That stops if the content changed in between.
+
+In a terminal the output has colours, columns and a pager. Elsewhere it is compact text, or JSON from `get`,
+`call` and `delivery`. `--json` gives JSON from every command that reads.
 
 `umb help` lists the commands and `umb help set` explains one.
 

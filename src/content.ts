@@ -5,7 +5,8 @@ import type { Catalog } from './catalog.ts'
 import { type Client, managementApi, type Query } from './client.ts'
 import { CliError } from './errors.ts'
 import { apply, type WriteOptions } from './plan.ts'
-import { type ContentType, Model, valueSchemas } from './schema.ts'
+import { type ContentType, each, Model, valueSchemas } from './schema.ts'
+import { bold, columns, dim, oneLine, state } from './style.ts'
 import { type Assignment, change, diff, parseAssignment } from './values.ts'
 
 export type Kind = 'document' | 'media' | 'element'
@@ -104,8 +105,8 @@ export async function summarize(client: Client, { kind, id, item }: Target) {
     name: perVariant((v) => v.name),
     ...(kind === 'media' ? {} : { state: perVariant((v) => v.state) }),
     ...(item.isTrashed ? { isTrashed: true } : {}),
-    urls: urls.filter((u: any) => u.url).map((u: any) => u.url),
-    values: Object.fromEntries(item.values.map((v: any) => [label(v), v.value])),
+    urls: urls.filter((u: any) => u.url).map((u: any) => u.url) as string[],
+    values: Object.fromEntries(item.values.map((v: any) => [label(v), v.value])) as Record<string, unknown>,
   }
 }
 
@@ -384,41 +385,109 @@ export async function upload(client: Client, catalog: Catalog, file: string, arg
   console.log(`Uploaded "${name}" (${id}).${saved[0]?.urlInfos?.[0]?.url ? ` ${saved[0].urlInfos[0].url}` : ''}`)
 }
 
-const nameOf = (item: any) => item.name ?? item.variants?.map((v: any) => (v.culture ? `${v.name} (${v.culture})` : v.name)).join(' / ')
-const stateOf = (item: any) => [...new Set(item.variants?.map((v: any) => v.state).filter(Boolean))].join(', ')
+/** One item of a list: its name per culture when it has several, and its state when it has one. */
+function listItem(item: any) {
+  const variants: any[] = item.variants ?? []
+  const names = [...new Set(variants.map((v) => v.name as string))]
+  const states = [...new Set(variants.map((v) => v.state as string).filter(Boolean))]
+  return {
+    id: item.id as string,
+    name: (item.name ?? (names.length === 1 ? names[0] : variants.map((v) => `${v.name} (${v.culture})`).join(' / '))) as string,
+    ...(states.length ? { state: states.join(', ') } : {}),
+  }
+}
 
 const searchable = ['document', 'media', 'element', 'document-type', 'media-type', 'data-type', 'member', 'template', 'dictionary']
 
-export async function find(client: Client, catalog: Catalog, query: string, options: { kind?: string; take?: number }): Promise<string[]> {
-  const offered = searchable.filter((k) => catalog.operations.some((o) => o.path === `${managementApi}/item/${k}/search`))
-  if (options.kind && !offered.includes(options.kind)) throw new CliError(`Cannot search "${options.kind}". Use one of: ${offered.join(', ')}.`)
-  const take = options.take ?? 10
-  const wanted = options.kind ? [options.kind] : offered.filter((k) => k !== 'member')
-  const lines = await Promise.all(
-    wanted.map(async (kind) => {
-      const reply = await client.request('GET', `${managementApi}/item/${kind}/search`, { query: { query, take }, tolerate: [403] })
-      if (reply.status === 403) return [`${kind}: this API user may not search these`]
-      const { items, total } = reply.data
-      return [
-        ...items.map((i: any) => [kind.padEnd(13), i.id, nameOf(i), stateOf(i)].filter(Boolean).join('  ')),
-        ...(total > items.length ? [`${kind.padEnd(13)}  ${total - items.length} more, see them with --kind ${kind} --take ${total}`] : []),
-      ]
-    }),
-  )
-  return lines.flat()
+export interface Found {
+  kind: string
+  total: number
+  items: ReturnType<typeof listItem>[]
+  /** Set when the API user may not search this kind. */
+  denied?: boolean
 }
 
-export async function tree(client: Client, kind: string, parentId: string | undefined, depth: number, take: number): Promise<string[]> {
-  const lines: string[] = []
-  const walk = async (path: string, query: Query, level: number) => {
-    const page = await client.get(`tree/${kind}/${path}`, { ...query, take })
-    for (const item of page.items) {
-      const more = item.hasChildren && level + 1 >= depth ? '  (has children)' : ''
-      lines.push(`${'  '.repeat(level)}${nameOf(item)}  ${item.id}${stateOf(item) ? `  ${stateOf(item)}` : ''}${more}`)
-      if (item.hasChildren && level + 1 < depth) await walk('children', { parentId: item.id }, level + 1)
-    }
-    if (page.total > page.items.length) lines.push(`${'  '.repeat(level)}${page.total - page.items.length} more, see them with --take ${page.total}`)
+export async function find(client: Client, catalog: Catalog, query: string, options: { kind?: string; take?: number }): Promise<Found[]> {
+  const offered = searchable.filter((k) => catalog.operations.some((o) => o.path === `${managementApi}/item/${k}/search`))
+  if (options.kind && !offered.includes(options.kind)) throw new CliError(`Cannot search "${options.kind}". Use one of: ${offered.join(', ')}.`)
+  const wanted = options.kind ? [options.kind] : offered.filter((k) => k !== 'member')
+  const found = await Promise.all(
+    wanted.map(async (kind): Promise<Found> => {
+      const reply = await client.request('GET', `${managementApi}/item/${kind}/search`, { query: { query, take: options.take ?? 10 }, tolerate: [403] })
+      return reply.status === 403 ? { kind, total: 0, items: [], denied: true } : { kind, total: reply.data.total, items: reply.data.items.map(listItem) }
+    }),
+  )
+  return found.filter((f) => f.total || f.denied)
+}
+
+export function renderFound(found: Found[]): string {
+  if (!found.some((f) => f.total)) console.error('Nothing found. The search index can lag behind, so "umb tree" may still show it.')
+  for (const f of found) {
+    if (f.denied) console.error(`This API user may not search ${f.kind}.`)
+    if (f.total > f.items.length) console.error(`${f.total - f.items.length} more ${f.kind} results, see them with --kind ${f.kind} --take ${f.total}`)
   }
-  await walk(parentId ? 'children' : 'root', { parentId }, 0)
-  return lines
+  return columns(found.flatMap((f) => f.items.map((i) => [f.kind, i.name, i.state ? state(i.state) : '', dim(i.id)]))).join('\n')
+}
+
+export interface Branch extends ReturnType<typeof listItem> {
+  hasChildren?: true
+  children?: Branch[]
+  /** How many siblings below this level --take left out. */
+  more?: number
+}
+
+export async function tree(client: Client, kind: string, parentId: string | undefined, depth: number, take: number): Promise<{ items: Branch[]; more?: number }> {
+  const level = async (path: string, query: Query, left: number): Promise<{ items: Branch[]; more?: number }> => {
+    const page = await client.get(`tree/${kind}/${path}`, { ...query, take })
+    const items = await each(page.items as any[], async (item): Promise<Branch> => {
+      if (!item.hasChildren) return listItem(item)
+      if (left <= 1) return { ...listItem(item), hasChildren: true }
+      const below = await level('children', { parentId: item.id }, left - 1)
+      return { ...listItem(item), children: below.items, ...(below.more ? { more: below.more } : {}) }
+    }, 4)
+    return { items, ...(page.total > page.items.length ? { more: page.total - page.items.length } : {}) }
+  }
+  return level(parentId ? 'children' : 'root', { parentId }, depth)
+}
+
+export function renderTree(root: { items: Branch[]; more?: number }): string {
+  const rows: string[][] = []
+  const walk = (items: Branch[], more: number | undefined, indent: string) => {
+    for (const item of items) {
+      rows.push([`${indent}${item.name}${item.hasChildren ? dim(' ...') : ''}`, item.state ? state(item.state) : '', dim(item.id)])
+      if (item.children) walk(item.children, item.more, `${indent}  `)
+    }
+    if (more) rows.push([dim(`${indent}(${more} more, see them with --take ${items.length + more})`)])
+  }
+  walk(root.items, root.more, '')
+  return columns(rows).join('\n')
+}
+
+/** An item for a person. Long values are cut to the terminal. */
+export function renderItem(client: Client, item: Awaited<ReturnType<typeof summarize>>): string {
+  const byCulture = <T>(value: T | Record<string, T>): [string, T][] => (value && typeof value === 'object' ? Object.entries(value as Record<string, T>) : [['', value as T]])
+  const states = item.state === undefined ? [] : byCulture<string>(item.state as string)
+  const names = byCulture<string>(item.name as string)
+  const width = process.stdout.columns ?? 100
+  const section = { document: 'content', media: 'media', element: 'library' }[item.kind]
+  const aliases = Object.keys(item.values)
+  const indent = Math.max(0, ...aliases.map((a) => a.length)) + 2
+  let cut = false
+  const show = (value: unknown) => {
+    // Rich text is its markup, unless it holds blocks too.
+    const rich = value as { markup?: string; blocks?: { contentData?: unknown[] } } | null
+    const text = typeof value === 'string' ? value : typeof rich?.markup === 'string' && !rich.blocks?.contentData?.length ? rich.markup : JSON.stringify(value)
+    const line = oneLine(text, width - indent)
+    if (line.endsWith('...') && line !== text) cut = true
+    return line
+  }
+  return [
+    ...names.map(([culture, name], i) => [bold(name), culture && dim(culture.slice(1)), states[i] && state(states[i][1])].filter(Boolean).join('  ')),
+    dim(`${item.type}  ${item.id}${item.isTrashed ? '  in the recycle bin' : ''}`),
+    ...item.urls.map((u) => (URL.canParse(u) ? u : client.site.origin + u)),
+    `${client.site.origin}/umbraco/section/${section}/workspace/${item.kind}/edit/${item.id}`,
+    '',
+    ...columns(Object.entries(item.values).map(([alias, value]) => [alias, show(value)])),
+    ...(cut ? ['', dim('Some values are cut. See everything with --json.')] : []),
+  ].join('\n')
 }

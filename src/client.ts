@@ -178,7 +178,15 @@ export class Client {
       ...(local ? { rejectUnauthorized: false } : { proxyEnv: process.env }),
     } as https.AgentOptions)
 
-    return new Promise((resolve, reject) => {
+    // A person should not wonder whether it hangs.
+    let noted = false
+    const note = () => (noted = process.stderr.write(`Waiting for ${url.host}...`) || true)
+    const waiting = process.stderr.isTTY ? setTimeout(note, 700) : undefined
+    const done = () => {
+      clearTimeout(waiting)
+      if (noted) process.stderr.write('\r\x1b[K')
+    }
+    return new Promise<Reply>((resolve, reject) => {
       const request = (secure ? https : http).request(url, { method, headers, agent: this.#agent, timeout: timeoutMs }, (response) => {
         const chunks: Buffer[] = []
         response.on('data', (chunk) => chunks.push(chunk))
@@ -202,6 +210,6 @@ export class Client {
         reject(new CliError(`Could not reach ${url.origin}: ${reason}`, Exit.network))
       })
       request.end(body)
-    })
+    }).finally(done)
   }
 }

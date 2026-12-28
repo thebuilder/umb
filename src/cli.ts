@@ -14,6 +14,7 @@ import { help } from './help.ts'
 import { login, setAccess } from './login.ts'
 import { print } from './output.ts'
 import { Model, type TypeKind, valueSchemas } from './schema.ts'
+import { bold, columns, red } from './style.ts'
 
 const flags = {
   site: { type: 'string', short: 's' },
@@ -21,6 +22,8 @@ const flags = {
   version: { type: 'boolean' },
   refresh: { type: 'boolean' },
   yes: { type: 'boolean', short: 'y' },
+  'no-input': { type: 'boolean' },
+  json: { type: 'boolean' },
   plan: { type: 'string' },
   pick: { type: 'string' },
   all: { type: 'boolean' },
@@ -50,20 +53,20 @@ const flags = {
 
 type Flag = keyof typeof flags
 
-const write: Flag[] = ['yes', 'plan']
-const output: Flag[] = ['pick', 'all']
+const write: Flag[] = ['yes', 'plan', 'no-input']
+const output: Flag[] = ['json', 'pick', 'all']
 /** The flags each command reads. Any other flag is an error, so a mistyped one never passes unnoticed. */
 const accepted: Record<string, Flag[]> = {
   login: ['name'],
   logout: [],
   access: [],
-  status: ['refresh'],
+  status: [...output, 'refresh'],
   skill: [],
-  api: ['response', 'take', 'refresh'],
+  api: [...output, 'response', 'take', 'refresh'],
   call: [...write, ...output, 'body', 'refresh'],
-  schema: ['media'],
-  find: ['kind', 'take'],
-  tree: ['media', 'kind', 'depth', 'take'],
+  schema: [...output, 'media'],
+  find: [...output, 'kind', 'take'],
+  tree: [...output, 'media', 'kind', 'depth', 'take'],
   get: [...output, 'raw', 'culture'],
   set: [...write, 'culture', 'name', 'publish'],
   create: [...write, 'culture', 'name', 'publish', 'parent', 'kind'],
@@ -94,6 +97,17 @@ function need(value: string | undefined, usage: string): string {
   return value
 }
 
+/** The nearest command, for a typo. */
+function suggest(command: string): string {
+  const distance = (a: string, b: string) => {
+    let row = Array.from({ length: b.length + 1 }, (_, i) => i)
+    for (const [i, x] of [...a].entries()) row = row.reduce<number[]>((next, up, j) => [...next, j === 0 ? i + 1 : Math.min(up + 1, next[j - 1]! + 1, row[j - 1]! + (x === b[j - 1] ? 0 : 1))], [])
+    return row.at(-1)!
+  }
+  const near = Object.keys(accepted).find((c) => c.startsWith(command) || distance(command, c) <= 2)
+  return near ? ` Did you mean "${near}"?` : ''
+}
+
 const packageFile = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url))
 
 async function run(argv: string[]) {
@@ -102,7 +116,7 @@ async function run(argv: string[]) {
   if (o.version) return console.log(JSON.parse(readFileSync(packageFile('package.json'), 'utf8')).version)
   if (!command || command === 'help' || o.help) return console.log(help(command === 'help' ? args[0] : command))
   const allowed = accepted[command]
-  if (!allowed) throw new CliError(`Unknown command "${command}". Run "umb help".`)
+  if (!allowed) throw new CliError(`Unknown command "${command}".${suggest(command)} Run "umb help" for the list.`)
   const wrong = (Object.keys(o) as Flag[]).find((f) => f !== 'site' && !allowed.includes(f))
   if (wrong) throw new CliError(`"umb ${command}" does not take --${wrong}.\n\n${help(command)}`)
 
@@ -122,7 +136,7 @@ async function run(argv: string[]) {
 
   const client = new Client(site)
   const take = count(o.take, 'take')
-  const options = { yes: o.yes, plan: o.plan, culture: o.culture, name: o.name, publish: o.publish, parent: o.parent, type: o.type }
+  const options = { yes: o.yes, noInput: o['no-input'], plan: o.plan, culture: o.culture, name: o.name, publish: o.publish, parent: o.parent, type: o.type }
 
   if (command === 'delivery') {
     const shared = { culture: o.culture, startItem: o['start-item'], preview: o.preview, media: o.media, expand: o.expand, fields: o.fields }
@@ -134,7 +148,9 @@ async function run(argv: string[]) {
     return print(reply.data, o)
   }
   if (command === 'tree') {
-    return console.log((await content.tree(client, o.kind ?? (o.media ? 'media' : 'document'), args[0], count(o.depth, 'depth') ?? 2, take ?? 50)).join('\n') || 'Nothing here.')
+    const result = await content.tree(client, o.kind ?? (o.media ? 'media' : 'document'), args[0], count(o.depth, 'depth') ?? 2, take ?? 50)
+    if (!result.items.length) console.error('Nothing here.')
+    return print(result, o, () => content.renderTree(result))
   }
 
   const catalog = await loadCatalog(client, o.refresh)
@@ -143,47 +159,64 @@ async function run(argv: string[]) {
     case 'status': {
       const [server, user] = await Promise.all([client.get('server/information'), client.get('user/current')])
       const delivery = await client.request('GET', '/umbraco/delivery/api/v2/content', { query: { take: 1 }, tolerate: [401, 404] })
-      const state = delivery.status === 200 ? `on, ${delivery.data.total} published items` : delivery.status === 401 ? 'private, and the saved API key is missing or wrong' : 'off'
-      return console.log(
-        [
-          `Site: ${site.name} (${site.origin}), Umbraco ${server.version.split('+')[0]}, ${server.runtimeMode} mode`,
-          `API user: ${user.name}${user.isAdmin ? ', an administrator' : ''}`,
-          `Sections: ${user.allowedSections.map((s: string) => s.replace('Umb.Section.', '')).join(', ')}`,
-          `Access: ${site.access}`,
-          `Delivery API: ${state}`,
-          `Operations: ${catalog.operations.length}, from ${catalog.source}`,
-        ].join('\n'),
+      const result = {
+        site: site.name,
+        address: site.origin,
+        umbraco: server.version.split('+')[0],
+        mode: server.runtimeMode,
+        user: user.name,
+        administrator: user.isAdmin,
+        sections: user.allowedSections.map((s: string) => s.replace('Umb.Section.', '')),
+        access: site.access,
+        delivery: delivery.status === 200 ? `on, ${delivery.data.total} published items` : delivery.status === 401 ? 'private, and the saved API key is missing or wrong' : 'off',
+        operations: catalog.operations.length,
+        source: catalog.source,
+      }
+      return print(result, o, () =>
+        columns([
+          ['Site', `${bold(result.site)} (${result.address})`],
+          ['Umbraco', `${result.umbraco}, ${result.mode} mode`],
+          ['API user', `${result.user}${result.administrator ? ', an administrator' : ''}`],
+          ['Sections', result.sections.join(', ')],
+          ['Access', bold(result.access)],
+          ['Delivery API', result.delivery],
+          ['Operations', `${result.operations}, from ${result.source}`],
+        ]).join('\n'),
       )
     }
     case 'api':
-      return console.log(describeApi(catalog, args, { response: o.response, take }))
+      return describeApi(catalog, args, { ...o, take })
     case 'call':
-      return call(client, catalog, args, o)
+      return call(client, catalog, args, { ...o, noInput: o['no-input'] })
     case 'edit':
-      return edit(client, catalog, need(args[0], 'edit <resource> <id> path=value ...'), need(args[1], 'edit <resource> <id> path=value ...'), args.slice(2), o)
+      return edit(client, catalog, need(args[0], 'edit <resource> <id> path=value ...'), need(args[1], 'edit <resource> <id> path=value ...'), args.slice(2), { ...o, noInput: o['no-input'] })
     case 'schema': {
       const kind: TypeKind = o.media ? 'media-type' : 'document-type'
       const model = await Model.load(client, catalog, kind)
-      if (!args.length) return print(model.types.map((t) => model.describe(t)).join('\n\n'))
+      if (!args.length) return print(model.types.map((t) => model.summary(t)), o, () => model.types.map((t) => model.describe(t)).join('\n\n'))
       for (const name of args) {
         const [alias, propertyAlias] = name.split('.')
         const type = model.find(alias!)
         if (!propertyAlias) {
-          console.log(model.describe(type))
+          print(model.summary(type), o, () => model.describe(type))
           continue
         }
         const property = model.properties(type).find((p) => p.alias.toLowerCase() === propertyAlias.toLowerCase())
         if (!property) throw new CliError(`${type.alias} has no property "${propertyAlias}". It has: ${model.properties(type).map((p) => p.alias).join(', ')}.`)
         const schema = (await valueSchemas(client, catalog, [property.dataType.id])).get(property.dataType.id)
-        print({ property: property.alias, dataType: model.dataTypes.get(property.dataType.id), value: schema ?? 'This site has no value schema for it. Look at an existing item with "umb get".' })
+        print({ property: property.alias, dataType: model.dataTypes.get(property.dataType.id), value: schema ?? 'This site has no value schema for it. Look at an existing item with "umb get".' }, o)
       }
       return
     }
-    case 'find':
-      return console.log((await content.find(client, catalog, need(args.join(' '), 'find <text>'), { kind: o.kind, take })).join('\n') || 'Nothing found. The search index can lag behind, so "umb tree" may still show it.')
+    case 'find': {
+      const found = await content.find(client, catalog, need(args.join(' '), 'find <text>'), { kind: o.kind, take })
+      return print(found, o, () => content.renderFound(found))
+    }
     case 'get': {
       const target = await locate()
-      return print(o.raw ? target.item : await content.summarize(client, target), o)
+      if (o.raw) return print(target.item, o)
+      const item = await content.summarize(client, target)
+      return print(item, o, process.stdout.isTTY ? () => content.renderItem(client, item) : undefined)
     }
     case 'set':
       return content.set(client, catalog, await locate(), args.slice(1), options)
@@ -201,10 +234,22 @@ async function run(argv: string[]) {
   }
 }
 
+// "umb tree | head" closes the pipe early. That is not an error.
+process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+  if (error.code === 'EPIPE') process.exit(0)
+  throw error
+})
+
 try {
   await run(process.argv.slice(2))
 } catch (error) {
-  if (!(error instanceof CliError)) throw error
-  console.error(error.message)
-  process.exitCode = error.exitCode
+  if (error instanceof CliError) {
+    const [first, ...rest] = error.message.split('\n')
+    console.error([red(first!), ...rest].join('\n'))
+    process.exitCode = error.exitCode
+  } else {
+    console.error((error as Error).stack ?? error)
+    console.error('\nThis is a bug in umb. Please report it with the lines above: https://github.com/thebuilder/umbraco-cli/issues')
+    process.exitCode = 70
+  }
 }

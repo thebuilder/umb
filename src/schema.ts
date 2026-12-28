@@ -1,6 +1,7 @@
 import type { Catalog } from './catalog.ts'
 import { type Client, managementApi } from './client.ts'
 import { CliError } from './errors.ts'
+import { bold, columns, dim } from './style.ts'
 
 /** A document, media or element type as the Management API returns it. */
 export type ContentType = Record<string, any> & { id: string; alias: string; name: string }
@@ -82,34 +83,55 @@ export class Model {
     return [...parents.flatMap((p: ContentType) => this.properties(p, seen)), ...type.properties]
   }
 
-  /** What a property's data type lets editors pick, in a few words. */
-  #limits(dataType: any): string {
+  /** What a property's data type lets editors pick. */
+  #limits(dataType: any): Record<string, unknown> {
     const config = Object.fromEntries((dataType?.values ?? []).map((v: any) => [v.alias, v.value]))
-    const parts: string[] = []
-    if (Array.isArray(config.blocks)) parts.push(`blocks: ${config.blocks.map((b: any) => this.alias(b.contentElementTypeKey)).join(', ')}`)
-    if (Array.isArray(config.items)) parts.push(`options: ${config.items.map((i: any) => (typeof i === 'string' ? i : (i.value ?? i.name))).join(', ')}`)
+    const limits: Record<string, unknown> = {}
+    if (Array.isArray(config.blocks)) limits.blocks = config.blocks.map((b: any) => this.alias(b.contentElementTypeKey))
+    if (Array.isArray(config.items)) limits.options = config.items.map((i: any) => (typeof i === 'string' ? i : (i.value ?? i.name)))
     const filter = config.filter ?? config.allowedContentTypeIds
-    if (typeof filter === 'string' && filter) parts.push(`types: ${filter.split(',').map((id) => this.alias(id.trim())).join(', ')}`)
-    if (config.multiple === true) parts.push('several')
-    if (config.maxChars) parts.push(`max ${config.maxChars} characters`)
-    return parts.length ? `  (${parts.join('; ')})` : ''
+    if (typeof filter === 'string' && filter) limits.types = filter.split(',').map((id) => this.alias(id.trim()))
+    if (config.multiple === true) limits.several = true
+    if (config.maxChars) limits.maxCharacters = config.maxChars
+    return limits
+  }
+
+  /** The type in the terms an editor or a frontend needs, without Umbraco's bookkeeping. */
+  summary(type: ContentType) {
+    return {
+      alias: type.alias,
+      name: type.name,
+      id: type.id,
+      ...(type.isElement ? { element: true } : {}),
+      ...(type.allowedAsRoot ? { allowedAtRoot: true } : {}),
+      ...(type.variesByCulture ? { variesByCulture: true } : {}),
+      children: (type.allowedDocumentTypes ?? type.allowedMediaTypes ?? []).map((a: any) => this.alias((a.documentType ?? a.mediaType).id)) as string[],
+      properties: this.properties(type).map((p) => {
+        const dataType = this.dataTypes.get(p.dataType.id)
+        return {
+          alias: p.alias as string,
+          editor: (dataType?.editorAlias ?? 'unknown') as string,
+          ...(p.validation?.mandatory ? { required: true } : {}),
+          ...(p.variesByCulture ? { perCulture: true } : {}),
+          ...this.#limits(dataType),
+        } as Record<string, unknown> & { alias: string; editor: string }
+      }),
+    }
   }
 
   describe(type: ContentType): string {
-    const children = (type.allowedDocumentTypes ?? type.allowedMediaTypes ?? []).map((a: any) => this.alias((a.documentType ?? a.mediaType).id))
-    const facts = [
-      type.isElement ? 'element' : undefined,
-      type.allowedAsRoot ? 'allowed at root' : undefined,
-      type.variesByCulture ? 'varies by culture' : undefined,
-      children.length ? `children: ${children.join(', ')}` : undefined,
-    ].filter(Boolean)
-    const rows = this.properties(type).map((p) => {
-      const dataType = this.dataTypes.get(p.dataType.id)
-      const flags = [p.validation?.mandatory ? 'required' : '', p.variesByCulture ? 'per culture' : ''].filter(Boolean).join(', ')
-      return [p.alias, `${dataType?.editorAlias ?? 'unknown editor'}${this.#limits(dataType)}${flags ? `  ${flags}` : ''}`] as const
+    const { alias, name, id, children, properties, ...flags } = this.summary(type)
+    const words = { element: 'element', allowedAtRoot: 'allowed at root', variesByCulture: 'varies by culture' }
+    const facts = [...Object.keys(flags).map((f) => words[f as keyof typeof words]), children.length ? `children: ${children.join(', ')}` : ''].filter(Boolean)
+    const rows = properties.map(({ alias, editor, required, perCulture, ...limits }) => {
+      const notes = [
+        required && 'required',
+        perCulture && 'per culture',
+        ...Object.entries(limits).map(([k, v]) => (k === 'several' ? 'several' : k === 'maxCharacters' ? `max ${v} characters` : `${k}: ${[v].flat().join(', ')}`)),
+      ].filter(Boolean)
+      return [`  ${alias}`, editor.replace(/^Umbraco\./, ''), notes.join('; ')]
     })
-    const width = Math.max(0, ...rows.map(([alias]) => alias.length))
-    return [`${type.alias}  "${type.name}"  ${type.id}${facts.length ? `  ${facts.join('; ')}` : ''}`, ...rows.map(([alias, rest]) => `  ${alias.padEnd(width)}  ${rest}`)].join('\n')
+    return [`${bold(alias)}  ${name}  ${dim(id)}`, ...(facts.length ? [`  ${dim(facts.join('; '))}`] : []), ...columns(rows)].join('\n')
   }
 }
 
