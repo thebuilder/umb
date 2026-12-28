@@ -2,12 +2,26 @@
   "name": "@thebuilder/umbraco-cli",
   "version": "0.1.0",
   "description": "Command line for the Umbraco Management and Delivery APIs, made for coding agents.",
-  "keywords": ["umbraco", "cli", "management-api", "delivery-api", "agents"],
+  "keywords": [
+    "umbraco",
+    "cli",
+    "management-api",
+    "delivery-api",
+    "agents"
+  ],
   "license": "MIT",
   "type": "module",
-  "bin": { "umb": "dist/cli.js" },
-  "files": ["dist", "catalog", "skill"],
-  "engines": { "node": ">=22.21" },
+  "bin": {
+    "umb": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "catalog",
+    "skill"
+  ],
+  "engines": {
+    "node": ">=22.21"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
@@ -15,5 +29,15 @@
     "e2e": "node --test test/e2e/*.e2e.ts",
     "prepack": "npm run build"
   },
-  "devDependencies": { "@types/node": "^22.20.8", "typescript": "^7.1.2" }
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thebuilder/umbraco-cli.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }
