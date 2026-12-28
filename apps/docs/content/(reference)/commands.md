@@ -1,0 +1,272 @@
+---
+title: Commands
+description: Every umb command with its options.
+seo:
+  image: /og/commands.png
+---
+
+This is what `umb help <command>` prints. Every command also takes `--site <name or address>`.
+
+## Look around
+
+### status
+
+```
+umb status
+
+The site, the API user and what it may do.
+```
+
+### schema
+
+```
+umb schema [type ...] [--media]
+umb schema <type>.<property>
+
+Without arguments: every type with its properties, editors, allowed blocks and allowed children.
+With type.property: the JSON Schema for the value and the data type's settings.
+  --json         JSON, also in a terminal
+  --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
+  --all          print a long result instead of saving it to a file
+```
+
+### find
+
+```
+umb find <text> [--kind document|media|element|document-type|media-type|data-type|member|template|dictionary] [--take 10]
+
+  umb find harbour --kind media
+  --json         JSON, also in a terminal
+  --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
+  --all          print a long result instead of saving it to a file
+```
+
+### tree
+
+```
+umb tree [id] [--media | --kind <resource>] [--depth 2] [--take 50]
+
+--kind takes any resource with a tree, such as document-type, data-type or template.
+
+  umb tree --depth 3
+  umb tree --kind document-type
+  --json         JSON, also in a terminal
+  --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
+  --all          print a long result instead of saving it to a file
+```
+
+### get
+
+```
+umb get <id or path> [--culture da-DK] [--raw] [--pick ...]
+
+Takes an id, a path on the site such as /articles/first, or an address copied from the backoffice.
+Shows the draft: a summary in a terminal, else JSON in the notation "umb set" takes. --raw is the
+Management API's own response.
+
+  umb get /articles/first
+  umb get <id> --json --pick name,values.title
+  --json         JSON, also in a terminal
+  --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
+  --all          print a long result instead of saving it to a file
+```
+
+### browse
+
+```
+umb browse [--site live]
+
+Browse the content tree, pages and media in the terminal. It changes nothing. It needs Node.js 24 and a
+package of its own: npm install --global @thebuilder/umbraco-browse
+```
+
+## Change content
+
+### set
+
+```
+umb set <id or path> alias=value ... [--culture da-DK] [--name "New name"] [--publish]
+
+Changes these values and leaves the rest as they are.
+
+  umb set /articles/first title="New title" --publish
+
+Values
+  title=Hello            text
+  title@da-DK=Hej        text for one culture, on a property that varies by culture
+  count:=3               JSON
+  body=@file.html        the content of a file (or - for stdin)
+  grid.contentData[key=<id>].values[alias=heading].value=Hello    one place inside a value
+
+  --yes          do it without asking
+  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --no-input     never ask, only show the plan
+  --publish      publish the changed cultures afterwards
+```
+
+### create
+
+```
+umb create <type alias> --parent <id, path or root> --name <name> alias=value ... [--culture en-US] [--publish] [--kind document|element|media]
+
+  umb create article --parent /articles/ --name "Second" title="Second"
+
+Values
+  title=Hello            text
+  title@da-DK=Hej        text for one culture, on a property that varies by culture
+  count:=3               JSON
+  body=@file.html        the content of a file (or - for stdin)
+  grid.contentData[key=<id>].values[alias=heading].value=Hello    one place inside a value
+
+  --yes          do it without asking
+  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --no-input     never ask, only show the plan
+```
+
+### publish
+
+```
+umb publish <id or path> [--culture da-DK]
+
+Publishes the unpublished changes, in every culture that has them or in one.
+  --yes          do it without asking
+  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --no-input     never ask, only show the plan
+```
+
+### unpublish
+
+```
+umb unpublish <id or path> [--culture da-DK]
+
+  --yes          do it without asking
+  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --no-input     never ask, only show the plan
+```
+
+### trash
+
+```
+umb trash <id or path>
+
+Moves it to the recycle bin. The plan shows what refers to it.
+  --yes          do it without asking
+  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --no-input     never ask, only show the plan
+```
+
+### upload
+
+```
+umb upload <file> [alias=value ...] [--parent <folder id>] [--name <name>] [--type <media type>]
+
+Creates a media item. The media type follows from the file extension unless --type names one.
+  --yes          do it without asking
+  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --no-input     never ask, only show the plan
+```
+
+## Everything else
+
+### edit
+
+```
+umb edit <resource> <id> [path=value ...] [--add path:=json] [--unset path]
+
+Reads the entity, changes these fields and saves all of it, because Umbraco's PUT replaces the whole
+entity. Works for data-type, document-type, template, dictionary, webhook and every other resource that
+can be read and saved by id. Types can be named by alias.
+
+  umb edit document-type article 'properties[alias=title].name=Heading'
+  umb edit data-type <id> --add 'values:={"alias":"maxChars","value":80}'
+  --yes          do it without asking
+  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --no-input     never ask, only show the plan
+```
+
+### delivery
+
+```
+umb delivery [path or id] [--media] [--culture da-DK] [--expand ...] [--fields ...] [--preview] [--start-item ...]
+umb delivery [--fetch ...] [--filter ...] [--sort ...] [--take 10] [--skip 0]
+
+What the Delivery API returns, for one item or a query.
+  umb delivery --filter contentType:article --sort updateDate:desc --fields 'properties[title]'
+  --json         JSON, also in a terminal
+  --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
+  --all          print a long result instead of saving it to a file
+```
+
+### api
+
+```
+umb api
+umb api <words> [--take 20]
+umb api <operation id> [--response]
+
+Lists the operation groups, searches the operations, or shows one with its parameters and body. The list
+comes from the site, so it fits its version and includes APIs from packages. --refresh reads it again.
+
+  umb api redirect
+  umb api PutDocumentById
+  --json         JSON, also in a terminal
+  --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
+  --all          print a long result instead of saving it to a file
+```
+
+### call
+
+```
+umb call <operation id> name=value ... [--body <json, file or ->]
+umb call <METHOD> </umbraco/... path> [name=value ...] [--body ...]
+
+Calls any operation. Path, query and header parameters go by name. Repeat a name for a list.
+
+  umb call GetRedirectManagement take=5
+  --yes          do it without asking
+  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --no-input     never ask, only show the plan
+  --json         JSON, also in a terminal
+  --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
+  --all          print a long result instead of saving it to a file
+```
+
+## Set up
+
+### login
+
+```
+umb login [address] [--name <site name>]
+
+Asks for an API user's client id and secret and saves them for this user, outside the project. Adds the
+address to umb.json. Needs a terminal. In CI, set UMBRACO_BASE_URL, UMBRACO_CLIENT_ID and
+UMBRACO_CLIENT_SECRET, and optionally UMBRACO_API_KEY (Delivery API) and UMBRACO_ACCESS.
+```
+
+### access
+
+```
+umb access <read|write|delete|admin> [--site <name>]
+
+Sets how far agents may go on this site. Each level includes the ones before it. Local sites start with
+delete, others with read. admin adds writes to users, user groups, security and the installation.
+This stops mistakes. The API user's own permissions in Umbraco are the real limit.
+```
+
+### logout
+
+```
+umb logout
+
+Remove the saved credentials.
+```
+
+### skill
+
+```
+umb skill
+
+Prints the agent skill for this version. To install it for your agent:
+
+  npx skills add thebuilder/umbraco-cli
+```

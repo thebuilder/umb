@@ -1,0 +1,57 @@
+---
+title: Change content
+description: Set values, create pages, upload media and publish.
+seo:
+  image: /og/changing-content.png
+---
+
+In a terminal, every change shows its plan and asks before it goes ahead. Add `--yes` to skip the question.
+
+## Values
+
+```sh
+umb set /articles/first title="New title" summary=@summary.txt
+umb set /articles/first title="New title" --publish
+```
+
+Only the values you name change. The first argument is an id, a path on the site, or an address copied from the backoffice.
+
+| Write | For |
+| --- | --- |
+| `title=Hello` | Text |
+| `title@da-DK=Hej` | Text in one culture |
+| `count:=3` | JSON |
+| `body=@file.html` | The content of a file, or `-` for stdin |
+
+`umb schema article.image` shows the format a property's value takes.
+
+## Inside a block
+
+Address a block by its key, and leave the rest of the list alone:
+
+```sh
+umb set /blocks 'sections.contentData[key=<key>].values[alias=heading].value=Hello'
+```
+
+## Pages and media
+
+```sh
+umb create article --parent /articles/ --name "Second" title="Second"
+umb upload photo.jpg --parent <folder id>
+umb publish /articles/second
+umb trash /articles/second
+```
+
+The plan for `trash` and `unpublish` names the items that refer to the page.
+
+## Types and templates
+
+`umb edit` changes a few fields of a document type, data type, template or anything else that can be read and saved by id:
+
+```sh
+umb edit document-type article 'properties[alias=title].name=Heading'
+```
+
+:::caution
+Removing a property or a type also removes its content on every page. With Umbraco Deploy or uSync, change types on a local site and let the tool write its files.
+:::

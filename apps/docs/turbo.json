@@ -1,0 +1,24 @@
+{
+  "extends": ["//"],
+  "tasks": {
+    "generate:demo": {
+      "dependsOn": ["^build"],
+      "outputs": [".generated/**", "public/demo/**"]
+    },
+    "build": {
+      "dependsOn": ["generate:demo"],
+      "outputs": ["dist/**", "public/og/**"]
+    },
+    "typecheck": {
+      "dependsOn": ["build"]
+    },
+    "test": {
+      "dependsOn": ["generate:demo"]
+    },
+    "dev": {
+      "dependsOn": ["generate:demo"],
+      "cache": false,
+      "persistent": true
+    }
+  }
+}

@@ -1,0 +1,50 @@
+---
+title: Quickstart
+description: Install umb, sign in to a site and give your agent the skill.
+seo:
+  image: /og/quickstart.png
+---
+
+<Steps>
+<Step title="Create an API user">
+
+In the backoffice, go to **Users**, choose **Create**, then **API user**. Put it in a user group that may do what the agent should do, and add client credentials to it.
+
+</Step>
+<Step title="Install and sign in">
+
+Run this in your project:
+
+```sh
+npm install --global @thebuilder/umbraco-cli
+umb login https://localhost:44300
+```
+
+It asks for the client id and secret. They are saved for your user, outside the project. The address goes in `umb.json`, which you can commit.
+
+</Step>
+<Step title="Check it">
+
+```sh
+umb status
+```
+
+This shows the site, its Umbraco version, the API user and how far agents may go.
+
+</Step>
+<Step title="Add the skill for your agent">
+
+```sh
+npx skills add thebuilder/umbraco-cli
+```
+
+[skills](https://skills.sh) puts it where your agent looks. Then ask for something, such as "List the articles without a summary on our local Umbraco site".
+
+</Step>
+</Steps>
+
+## Next
+
+- [Use it with an agent](/agents)
+- [Change content](/changing-content)
+- [Several sites and CI](/sites)

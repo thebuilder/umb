@@ -1,0 +1,37 @@
+---
+title: Browse a site
+description: The content tree, pages, media and search in your terminal.
+seo:
+  image: /og/browse.png
+---
+
+`umb browse` shows the content tree on the left and the page on the right. It shows drafts, follows pickers by name and reads blocks in order. It changes nothing.
+
+![The content tree beside a page, with its values and the names of the pages it links to.](../screenshots/browse.png)
+
+It is a package of its own and needs Node.js 24:
+
+```sh
+npm install --global @thebuilder/umbraco-browse
+umb browse
+```
+
+You can also [try it on the front page](/).
+
+| Key | |
+| --- | --- |
+| <kbd>↑</kbd> <kbd>↓</kbd> | Move, or scroll the page |
+| <kbd>→</kbd> <kbd>←</kbd> | Open and close, or go to the page and back |
+| <kbd>Enter</kbd> | Go to the page, or follow the link you are on |
+| <kbd>Backspace</kbd> | Back to where you were |
+| <kbd>s</kbd> | Search by name, or paste an address, a backoffice link or an id |
+| <kbd>m</kbd> | Switch between content, media and the library |
+| <kbd>l</kbd> | Next language |
+| <kbd>o</kbd> | Open it in the backoffice |
+| <kbd>c</kbd> | Copy its id |
+| <kbd>r</kbd> | Read it all again |
+| <kbd>?</kbd> <kbd>q</kbd> | The keys, and quit |
+
+Search starts with the pages you opened last, so <kbd>s</kbd> and <kbd>Enter</kbd> goes back to the one before. The library is there from Umbraco 18.
+
+`●` is published, `◐` is published with unpublished changes, and `○` is a draft.

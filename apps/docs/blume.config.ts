@@ -1,0 +1,23 @@
+import { docsTheme } from "@thebuilder/umbraco-docs";
+import { pageflock } from "@thebuilder/umbraco-docs/analytics";
+import { defineConfig } from "blume";
+import { vercel } from "blume/analytics";
+import { cliPackage } from "./umbraco-package";
+
+export default defineConfig({
+  title: cliPackage.name,
+  description: cliPackage.summary,
+  logo: { image: "/logo-mark.svg", text: cliPackage.name },
+  github: { owner: "thebuilder", repo: "umbraco-cli", dir: "apps/docs" },
+  content: { root: "content" },
+  navigation: {
+    // The landing page owns "/", so the Docs tab links to the overview and stays highlighted on every page.
+    tabs: [{ label: "Docs", path: "/", href: "/overview" }],
+  },
+  deployment: { site: cliPackage.links.docs },
+  // The cards are drawn into public/og before the build.
+  seo: { og: { enabled: false } },
+  analytics: [vercel(), pageflock("umbraco-cli-thebuilder-dk")],
+  theme: { ...docsTheme },
+  agents: { llmsTxt: true },
+});

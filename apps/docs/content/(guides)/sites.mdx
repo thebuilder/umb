@@ -1,0 +1,43 @@
+---
+title: Several sites and CI
+description: Name your sites in umb.json, or set the site with environment variables.
+seo:
+  image: /og/sites.png
+---
+
+`umb login <address>` adds a site to `umb.json` in your project:
+
+```json umb.json
+{
+  "default": "local",
+  "sites": {
+    "local": "https://localhost:44300",
+    "live": "https://cms.example.com"
+  }
+}
+```
+
+Every command takes `--site`:
+
+```sh
+umb status --site live
+umb browse --site live
+```
+
+The file holds addresses and no secrets, so commit it. Each person signs in to the sites they need. Saved credentials belong to an address, so a changed `umb.json` cannot send them somewhere else.
+
+## CI and cloud agents
+
+Set these where nobody can sign in:
+
+| Variable | |
+| --- | --- |
+| `UMBRACO_BASE_URL` | The address of the site |
+| `UMBRACO_CLIENT_ID` | The API user's client id |
+| `UMBRACO_CLIENT_SECRET` | Its secret |
+| `UMBRACO_API_KEY` | The Delivery API key, for drafts and private sites. Optional. |
+| `UMBRACO_ACCESS` | The [access level](/access). Optional. |
+
+## Certificates
+
+On `localhost`, `umb` accepts ASP.NET's development certificate without checking it. Everywhere else the certificate must be valid, and plain http is refused.
