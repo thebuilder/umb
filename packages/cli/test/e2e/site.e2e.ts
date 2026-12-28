@@ -69,6 +69,17 @@ test('upload a file and use it', () => {
   umb('call', 'DeleteRecycleBinMediaById', `id=${id}`, '--yes')
 })
 
+test('visitors see blocks that were added and removed on a copy of a page', { skip: refused('get', '/blocks').status !== 0 && 'the site has no page at /blocks' }, () => {
+  const page = newId(umb('copy', '/blocks', '/', '--yes').split('draft')[1]!)
+  umb('block', 'add', page, 'sections', 'heroBlock', 'heading=Added', '--before', '1', '--yes')
+  umb('block', 'add', page, 'grid', 'calloutBlock', 'heading=Aside', '--in', '1.left', '--yes')
+  umb('block', 'remove', page, 'sections', '2', '--publish', '--yes')
+  const { sections, grid } = data('delivery', page).properties
+  assert.equal(sections.items[0].content.properties.heading, 'Added')
+  assert.equal(grid.items[0].areas[0].items.at(-1).content.properties.heading, 'Aside')
+  umb('trash', page, '--yes')
+})
+
 test('every type and data type survives an edit unchanged, apart from the edit', () => {
   for (const resource of ['document-type', 'data-type', 'media-type']) {
     const ids: string[] = data('call', `GetTree${resource.replace(/(^|-)(\w)/g, (_, __, c) => c.toUpperCase())}Root`, 'take=200').items.filter((i: any) => !i.isFolder).map((i: any) => i.id)

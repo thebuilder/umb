@@ -46,9 +46,20 @@ umb edit document-type article 'properties[alias=title].name=Heading'
 `set` saves a draft. Nothing is live until `--publish` or `umb publish`. Publishing takes the whole draft. When
 the plan lists earlier draft changes that go live too, ask before you go on.
 
-To change one block, address it by key: `'blocks.contentData[key=<key>].values[alias=heading].value=Hello'`.
-To add a block, copy the structure of an existing one: `contentData`, `layout` and `expose` must all name
-the same new key.
+## Blocks
+
+Use `umb block` for a block list, a block grid and blocks in rich text. Don't write their JSON yourself.
+
+```bash
+umb block list <id> sections                                     # numbers, types, keys, and the types it takes
+umb block add <id> sections heroBlock heading="Hello" --before 1  # or --after 2, or --in 1.left for a grid area
+umb block set <id> sections 2 heading="Changed" settings.colour=red
+umb block move <id> sections 3 --before 1
+umb block remove <id> sections 3
+```
+
+Numbers change when blocks are added, moved or removed, so list them again or use the key. `sections.2.items` is
+the list inside block 2. `umb move <id> <parent>` and `umb copy <id> <parent>` do the same for whole pages.
 
 ## Rules
 

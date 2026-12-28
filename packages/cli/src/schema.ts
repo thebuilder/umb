@@ -34,7 +34,7 @@ export async function pages(client: Client, path: string, query: Record<string, 
 }
 
 /** Full entities by id, in batches where the site can. */
-async function byIds(client: Client, catalog: Catalog, resource: string, ids: string[]): Promise<any[]> {
+export async function byIds(client: Client, catalog: Catalog, resource: string, ids: string[]): Promise<any[]> {
   const batch = catalog.operations.some((o) => o.path === `${managementApi}/${resource}/batch`)
   if (!batch) return each(ids, (id) => client.get(`${resource}/${id}`))
   const groups = Array.from({ length: Math.ceil(ids.length / 40) }, (_, i) => ids.slice(i * 40, i * 40 + 40))

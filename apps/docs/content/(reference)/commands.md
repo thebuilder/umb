@@ -135,6 +135,41 @@ Values
   --no-input     never ask, only show the plan
 ```
 
+### block
+
+```
+umb block list <id or path> <property>
+umb block add <id or path> <property> <type> alias=value ... [--before <block> | --after <block> | --in <block>.<area>]
+umb block set <id or path> <property> <block> alias=value ...
+umb block move <id or path> <property> <block> --before <block> | --after <block> | --in <block>.<area>
+umb block remove <id or path> <property> <block>
+
+Works on a block list, a block grid, a single block and the blocks in rich text. <block> is its number in the
+list, or its key. A new block goes last. Write settings as settings.alias=value.
+
+  umb block list /blocks sections
+  umb block add /blocks sections heroBlock heading="Hello" --before 1
+  umb block add /blocks grid heroBlock heading="Left side" --in 1.left
+  umb block add /blocks sections.2.items teaserBlock heading="A list inside block 2"
+
+Values
+  title=Hello            text
+  title@da-DK=Hej        text for one culture, on a property that varies by culture
+  count:=3               JSON
+  body=@file.html        the content of a file, or of stdin with @-. HTML for rich text
+  image=<media id>       a media or content picker takes ids, with a comma between several
+  tags:=@tags.json       JSON from a file
+  grid.contentData[key=<id>].values[alias=heading].value=Hello    one place inside a value
+
+  --yes          do it without asking
+  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --no-input     never ask, only show the plan
+  --publish      publish the page afterwards
+  --json         JSON, also in a terminal
+  --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
+  --all          print a long result instead of saving it to a file
+```
+
 ### publish
 
 ```
@@ -153,6 +188,28 @@ will see change.
 umb unpublish <id or path> [--culture da-DK]
 
 Takes it offline, and everything below it. The plan shows what refers to it.
+  --yes          do it without asking
+  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --no-input     never ask, only show the plan
+```
+
+### move
+
+```
+umb move <id or path> <new parent or root>
+
+Moves a page, a media item or a library element, with everything below it.
+  --yes          do it without asking
+  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --no-input     never ask, only show the plan
+```
+
+### copy
+
+```
+umb copy <id or path> <parent or root> [--below]
+
+Copies a page or a library element. The copy is a draft. --below copies the pages below it too.
   --yes          do it without asking
   --plan <id>    with --yes: stop if the plan is no longer the one with this id
   --no-input     never ask, only show the plan
