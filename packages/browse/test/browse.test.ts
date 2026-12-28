@@ -33,7 +33,7 @@ const documents: Record<string, { parent?: string; variants: any[]; values: any[
   [about]: {
     parent: home,
     variants: [{ name: 'About', culture: 'en-US', segment: null, state: 'Published' }, { name: 'Om os', culture: 'da-DK', segment: null, state: 'Draft' }],
-    values: [{ alias: 'title', culture: 'en-US', value: 'About us' }, { alias: 'title', culture: 'da-DK', value: 'Hvem vi er' }],
+    values: [{ alias: 'title', culture: 'en-US', value: 'About us' }, { alias: 'title', culture: 'da-DK', value: 'Hvem vi er' }, { alias: 'see', culture: 'da-DK', editorAlias: 'Umbraco.ContentPicker', value: contact }],
   },
   [news]: { parent: home, variants: one('News'), values: [] },
   [contact]: { parent: home, variants: one('Contact'), values: [{ alias: 'title', value: 'Write to us' }] },
@@ -77,7 +77,7 @@ function answer(url: URL): [number, unknown] {
   if (url.pathname === '/umbraco/delivery/api/v2/content/item/about-us') return [200, { id: about }]
   if (path === 'item/document-type') return [200, [{ id: id(20), name: 'Teaser' }]]
   if (path === 'item/media-type') return [200, [{ id: id(21), name: 'Image' }]]
-  if (path === 'item/document/search') return [200, { total: 1, items: [{ id: id(249), variants: one('Story 249') }] }]
+  if (path === 'item/document/search') return [200, { total: url.searchParams.get('query') === 'many' ? 84 : 1, items: [{ id: id(249), variants: one('Story 249') }] }]
   if (path === 'item/media/search') return [200, { total: 1, items: [{ id: photo, variants: one('Harbour photo') }] }]
   if (path === 'item/element/search') return [200, { total: 0, items: [] }]
   const document = documents[path.replace('document/', '')]
@@ -130,6 +130,10 @@ async function open(size: { columns?: number; rows?: number } = {}) {
       app.press(key)
       await settle()
       return screen()
+    },
+    burst: async (...keys: string[]) => {
+      for (const key of keys) app.press(key)
+      await settle()
     },
     hold: async (key: string, times: number) => {
       for (let i = 0; i < times; i++) app.press(key)
@@ -277,6 +281,24 @@ test('switches language in the tree and on the page', async () => {
   assert.match(danish, /Om os +○/)
   assert.match(danish, /title +Hvem vi er/)
   assert.doesNotMatch(danish, /About us/)
+})
+
+test('names in a picker are read again for another language', async () => {
+  const app = await open()
+  await app.press('down')
+  assert.match(await app.press('l'), /see +→ Contact/)
+})
+
+test('a search does not call off the page that is on its way', async () => {
+  const app = await open()
+  await app.burst('down', 's', 'escape')
+  assert.match(app.screen(), /title +About us/)
+})
+
+test('a search says when it does not show everything', async () => {
+  const app = await open()
+  await app.press('s')
+  assert.match(await app.type('many'), /Content, the first 1 of 84[^]*Media\s/)
 })
 
 test('holding an arrow does not read every page it passes', async () => {

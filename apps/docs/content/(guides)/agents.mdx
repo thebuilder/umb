@@ -1,0 +1,44 @@
+---
+title: Use it with an agent
+description: What the skill teaches an agent, and how a change is approved.
+seo:
+  image: /og/agents.png
+---
+
+The skill tells the agent to run `umb status` first, to read the content model with `umb schema`, and to look operations up instead of guessing them. It is one short file, and the agent reads more help only when it needs it. `umb skill` prints the version that fits your `umb`.
+
+## How a change is made
+
+An agent's shell is usually no terminal, so a command that writes prints the plan and stops. In a terminal it asks, unless `--no-input` is there:
+
+```
+$ umb set /articles/harbour-mornings title="Harbour evenings"
+Update document "Harbour mornings" (e0000000-0000-0000-0000-000000000003)
+on local (https://localhost:44300)
+
+values[title].value
+  - "Harbour mornings"
+  + "Harbour evenings"
+
+Nothing is changed yet. To do it, add: --yes --plan baa97e3c
+```
+
+The agent runs it again with that id. If someone edited the page in between, the id no longer fits and nothing is changed.
+
+:::note
+`set` and `create` save a draft. Visitors see nothing until `--publish` or `umb publish`.
+:::
+
+## What the agent can reach
+
+Two things decide it: the permissions of the API user in Umbraco, and the site's [access level](/access) on your computer. Sites on `localhost` start with `delete`, others with `read`.
+
+## Output
+
+Lists are compact text. `umb get`, `umb call` and `umb delivery` give JSON, and `--json` gives it from every command that reads. `--pick items.id,items.name` keeps only some fields. A result that is too long for an agent's shell is saved to a file, and the command prints its path and shape.
+
+## The first thing to try
+
+Ask for something that only reads, on a local site:
+
+> Use umb to describe our document types, and point out properties that no page uses.

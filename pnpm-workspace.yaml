@@ -1,12 +1,28 @@
 packages:
   - packages/*
+  - apps/*
 
 catalog:
   '@types/node': ^22.20.8
   typescript: ^7.1.2
 
 allowBuilds:
+  # Download telemetry that Blume's API tooling pulls in. Its install script only reports the download.
+  '@scarf/scarf': false
+  # Node's WebGPU backend for vgpu. The docs' hero runs in the browser.
+  '@vgpu/adapter-node': false
   esbuild: true
+  webgpu: false
+
+minimumReleaseAgeExclude:
+  - '@thebuilder/*'
+
+packageExtensions:
+  # @astrojs/astro2tsx needs @emnapi/runtime 1.x and does not list it. pnpm would pick a 2.0 beta, and
+  # `blume check` fails with "this.bridge.setLastError is not a function".
+  '@astrojs/astro2tsx@0.1':
+    dependencies:
+      '@emnapi/runtime': 1.11.3
 
 overrides:
   # tui installs scriptc, its compiler to native executables, for every platform: 587 MB. We only

@@ -9,12 +9,14 @@ import { loadCatalog } from './catalog.ts'
 import { Client } from './client.ts'
 import { resolveSite, saveCredentials } from './config.ts'
 import * as content from './content.ts'
+import { shortForm } from './check.ts'
 import { CliError } from './errors.ts'
-import { help } from './help.ts'
+import { nearest } from './values.ts'
+import { help, topics } from './help.ts'
 import { login, setAccess } from './login.ts'
 import { print } from './output.ts'
 import { Model, type TypeKind, valueSchemas } from './schema.ts'
-import { bold, columns, red } from './style.ts'
+import { bold, cleanAll, columns, fit, red } from './style.ts'
 
 const flags = {
   site: { type: 'string', short: 's' },
@@ -79,12 +81,26 @@ const accepted: Record<string, Flag[]> = {
   delivery: [...output, 'media', 'preview', 'fetch', 'filter', 'sort', 'take', 'skip', 'expand', 'fields', 'culture', 'start-item'],
 }
 
+/** How many arguments a command reads. Without a number it takes any. */
+const most: Record<string, number> = { login: 1, logout: 0, access: 1, status: 0, skill: 0, browse: 0, tree: 1, get: 1, publish: 1, unpublish: 1, trash: 1, delivery: 1 }
+
 function parse(argv: string[]) {
+  let parsed
   try {
-    return parseArgs({ args: argv, options: flags, allowPositionals: true })
+    parsed = parseArgs({ args: argv, options: flags, allowPositionals: true })
   } catch (error) {
     throw new CliError((error as Error).message)
   }
+  // An empty value is a shell variable that was not set. Taking it as "no value" would drop a check such as --plan.
+  for (const [name, value] of Object.entries(parsed.values)) {
+    if ([value].flat().includes('')) throw new CliError(`--${name} is empty.`)
+  }
+  return parsed
+}
+
+const suggest = (word: string, words: string[]) => {
+  const near = nearest(word, words)
+  return near ? ` Did you mean "${near}"?` : ''
 }
 
 function count(value: string | undefined, name: string): number | undefined {
@@ -96,17 +112,6 @@ function count(value: string | undefined, name: string): number | undefined {
 function need(value: string | undefined, usage: string): string {
   if (!value) throw new CliError(`Usage: umb ${usage}`)
   return value
-}
-
-/** The nearest command, for a typo. */
-function suggest(command: string): string {
-  const distance = (a: string, b: string) => {
-    let row = Array.from({ length: b.length + 1 }, (_, i) => i)
-    for (const [i, x] of [...a].entries()) row = row.reduce<number[]>((next, up, j) => [...next, j === 0 ? i + 1 : Math.min(up + 1, next[j - 1]! + 1, row[j - 1]! + (x === b[j - 1] ? 0 : 1))], [])
-    return row.at(-1)!
-  }
-  const near = Object.keys(accepted).find((c) => c.startsWith(command) || distance(command, c) <= 2)
-  return near ? ` Did you mean "${near}"?` : ''
 }
 
 const packageFile = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url))
@@ -129,11 +134,14 @@ async function run(argv: string[]) {
   const { values: o, positionals } = parse(argv)
   const [command, ...args] = positionals
   if (o.version) return console.log(JSON.parse(readFileSync(packageFile('package.json'), 'utf8')).version)
-  if (!command || command === 'help' || o.help) return console.log(help(command === 'help' ? args[0] : command))
-  const allowed = accepted[command]
-  if (!allowed) throw new CliError(`Unknown command "${command}".${suggest(command)} Run "umb help" for the list.`)
+  const topic = command === 'help' ? args[0] : command
+  if (topic && !accepted[topic]) throw new CliError(`Unknown command "${topic}".${suggest(topic, topics)} Run "umb help" for the list.`)
+  if (!command || command === 'help' || o.help) return console.log(fit(help(topic)))
+  const allowed = accepted[command]!
   const wrong = (Object.keys(o) as Flag[]).find((f) => f !== 'site' && !allowed.includes(f))
-  if (wrong) throw new CliError(`"umb ${command}" does not take --${wrong}.\n\n${help(command)}`)
+  if (wrong) throw new CliError(`"umb ${command}" does not take --${wrong}.${allowed.length ? ` It takes: ${allowed.map((f) => `--${f}`).join(', ')}.` : ''} "umb help ${command}" explains them.`)
+  const extra = args[most[command] ?? Infinity]
+  if (extra !== undefined) throw new CliError(`"umb ${command}" does not know what to do with "${extra}".`)
 
   if (command === 'login') return login(args[0], o.name)
   if (command === 'skill') return console.log(readFileSync(packageFile('skills/umbraco-cli/SKILL.md'), 'utf8'))
@@ -141,6 +149,7 @@ async function run(argv: string[]) {
 
   const site = resolveSite(o.site)
   if (command === 'logout') {
+    new Client(site).forgetToken()
     saveCredentials(site.origin, undefined)
     return console.log(`Removed the credentials for ${site.origin}.`)
   }
@@ -152,6 +161,8 @@ async function run(argv: string[]) {
 
   if (command === 'delivery') {
     const shared = { culture: o.culture, startItem: o['start-item'], preview: o.preview, media: o.media, expand: o.expand, fields: o.fields }
+    const listOnly = (['fetch', 'filter', 'sort', 'take', 'skip'] as const).find((f) => o[f] !== undefined)
+    if (args[0] && listOnly) throw new CliError(`--${listOnly} is for a list. Leave out "${args[0]}", or leave out --${listOnly}.`)
     if (args[0]) return print(await content.deliveryItem(client, args[0], shared), o)
     const reply = await client.request('GET', `/umbraco/delivery/api/v2/${o.media ? 'media' : 'content'}`, {
       query: { fetch: o.fetch, filter: o.filter, sort: o.sort, skip: count(o.skip, 'skip'), take, expand: o.expand, fields: o.fields },
@@ -160,9 +171,15 @@ async function run(argv: string[]) {
     return print(reply.data, o)
   }
   if (command === 'tree') {
-    const result = await content.tree(client, o.kind ?? (o.media ? 'media' : 'document'), args[0], count(o.depth, 'depth') ?? 2, take ?? 50)
+    const kind = o.kind ?? (o.media ? 'media' : 'document')
+    let parent = args[0]
+    if (parent && !/^[0-9a-f-]{36}$/i.test(parent)) {
+      if (!content.kinds.includes(kind as content.Kind)) throw new CliError(`"umb tree --kind ${kind}" takes an id, not "${parent}".`)
+      parent = (await content.locate(client, await loadCatalog(client), parent, { kinds: [kind as content.Kind] })).id
+    }
+    const result = await content.tree(client, kind, parent, count(o.depth, 'depth') ?? 2, take ?? 50)
     if (!result.items.length) console.error('Nothing here.')
-    return print(result, o, () => content.renderTree(result))
+    return print(result, o, () => content.renderTree(cleanAll(result)))
   }
 
   const catalog = await loadCatalog(client, o.refresh)
@@ -216,19 +233,19 @@ async function run(argv: string[]) {
         const property = model.properties(type).find((p) => p.alias.toLowerCase() === propertyAlias.toLowerCase())
         if (!property) throw new CliError(`${type.alias} has no property "${propertyAlias}". It has: ${model.properties(type).map((p) => p.alias).join(', ')}.`)
         const schema = (await valueSchemas(client, catalog, [property.dataType.id])).get(property.dataType.id)
-        print({ property: property.alias, dataType: model.dataTypes.get(property.dataType.id), value: schema ?? 'This site has no value schema for it. Look at an existing item with "umb get".' }, o)
+        print({ property: property.alias, dataType: model.dataTypes.get(property.dataType.id), ...(shortForm(property.alias, schema) ? { set: shortForm(property.alias, schema) } : {}), value: schema ?? 'This site has no value schema for it. Look at an existing item with "umb get".' }, o)
       }
       return
     }
     case 'find': {
       const found = await content.find(client, catalog, need(args.join(' '), 'find <text>'), { kind: o.kind, take })
-      return print(found, o, () => content.renderFound(found))
+      return print(found, o, () => content.renderFound(cleanAll(found)))
     }
     case 'get': {
       const target = await locate()
       if (o.raw) return print(target.item, o)
       const item = await content.summarize(client, target)
-      return print(item, o, process.stdout.isTTY ? () => content.renderItem(client, item) : undefined)
+      return print(item, o, process.stdout.isTTY ? () => content.renderItem(client, cleanAll(item)) : undefined)
     }
     case 'set':
       return content.set(client, catalog, await locate(), args.slice(1), options)
@@ -238,9 +255,9 @@ async function run(argv: string[]) {
     case 'publish':
       return content.publish(client, await locate(['document', 'element']), options)
     case 'unpublish':
-      return content.unpublish(client, await locate(['document', 'element']), options)
+      return content.unpublish(client, catalog, await locate(['document', 'element']), options)
     case 'trash':
-      return content.trash(client, await locate(), options)
+      return content.trash(client, catalog, await locate(), options)
     case 'upload':
       return content.upload(client, catalog, need(args[0], 'upload <file>'), args.slice(1), options)
   }

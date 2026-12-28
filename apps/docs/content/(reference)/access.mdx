@@ -1,0 +1,35 @@
+---
+title: Access
+description: The four access levels, and what limits an agent in the end.
+seo:
+  image: /og/access.png
+---
+
+Each site has an access level on your computer:
+
+| Level | Allows |
+| --- | --- |
+| `read` | Everything that only reads |
+| `write` | Creating, changing, publishing, unpublishing, and moving to the recycle bin |
+| `delete` | Deleting for good |
+| `admin` | Changes to users, user groups, security and the installation |
+
+Each level includes the ones above it. A site on `localhost` or another loopback address starts with `delete`, others with `read`.
+
+```sh
+umb access write --site live
+```
+
+This asks a person at a terminal to confirm. A command above the level stops with exit code 5 and says which level it needs.
+
+`write` can also remove a property from a type, because that is a change to the type. It takes the property's content with it.
+
+With credentials from the environment, `UMBRACO_ACCESS` sets the level. Next to saved credentials it can only lower it.
+
+:::caution
+The level stops mistakes. It does not stop an agent that can read your files and use the credentials another way. The API user's permissions in Umbraco are the real limit, so give it a user group of its own.
+:::
+
+## Where the credentials are
+
+In `~/.config/umb/credentials.json`, or `%LOCALAPPDATA%\umb` on Windows, readable only by you. `umb logout` removes them. Enter the secret in your own terminal and never in a chat with an agent.

@@ -2,3 +2,11 @@ node_modules
 dist
 .turbo
 *.tgz
+
+# The docs site: build output, and what every build draws or bundles.
+.blume
+.blume-verify
+apps/docs/.generated/
+apps/docs/public/demo/
+apps/docs/public/og/
+apps/docs/public/opengraph-image.png

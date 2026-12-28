@@ -1,43 +1,44 @@
-const overview = `umb - work with an Umbraco site from the command line
+// One short line each, so that all of it fits 50 columns. "umb help <command>" has the rest.
+const overview = `umb - work with an Umbraco site
 
-Look around
-  status                       the site, the API user and what it may do
-  schema [type[.property]]     the content model, one type, or one property's value format
-  find <text>                  search content, media and types by name
-  tree [id]                    the content tree
-  get <id or path>             one document, media item or element
-  browse                       all of that on one screen, for a person (a separate package)
+Read
+  status                 the site and your access
+  schema [type]          the content model
+  find <text>            search by name
+  tree [id]              the content tree
+  get <id or path>       one item
+  delivery [path]        what the frontend gets
+  browse                 look around on one screen
 
-Change content
-  set <id or path> alias=value ...
-  create <type> --parent <id> --name <name> alias=value ...
-  publish, unpublish, trash <id or path>
-  upload <file> [--parent <id>]
+Write
+  set <id> alias=value   change an item
+  create <type>          add an item
+  publish <id>           make the draft live
+  unpublish <id>         take it offline
+  trash <id>             move to the recycle bin
+  upload <file>          add a media item
+  edit <resource> <id>   change a type or template
 
-Everything else
-  edit <resource> <id> path=value ...   change a few fields of a data type, template, type ...
-  delivery [path or id]                 what the site's frontend gets
-  api [words or operation id]           find any operation the site has
-  call <operation id> name=value ...    call it
+Any other operation
+  api [words]            search what the site has
+  call <operation>       run one
 
-Set up (a person runs these)
-  login [address]              save an API user for a site
-  access <level>               read, write, delete or admin
-  logout                       remove the saved credentials
-  skill                        print the agent skill for this version
+Set up
+  login [address]        save an API user
+  logout                 forget the API user
+  access <level>         limit what agents may do
+  skill                  print the agent skill
 
-A write shows its plan first. In a terminal it then asks. Elsewhere it changes nothing until you add --yes.
-Every command that reads takes --json, and --pick a,b.c for a few fields.
-Use --site <name or address> for another site in umb.json.
-"umb help <command>" has the details.
-Exit codes: 1 Umbraco refused, 2 wrong usage, 3 sign-in, 4 network, 5 access level.
-Report a problem: https://github.com/thebuilder/umbraco-cli/issues`
+"umb help <command>" has the options.
+https://umbraco-cli.thebuilder.dk`
 
 const values = `Values
   title=Hello            text
   title@da-DK=Hej        text for one culture, on a property that varies by culture
   count:=3               JSON
-  body=@file.html        the content of a file (or - for stdin)
+  body=@file.html        the content of a file, or of stdin with @-. HTML for rich text
+  image=<media id>       a media or content picker takes ids, with a comma between several
+  tags:=@tags.json       JSON from a file
   grid.contentData[key=<id>].values[alias=heading].value=Hello    one place inside a value`
 
 const writes = `  --yes          do it without asking
@@ -54,24 +55,41 @@ const commands: Record<string, string> = {
 Asks for an API user's client id and secret and saves them for this user, outside the project. Adds the
 address to umb.json. Needs a terminal. In CI, set UMBRACO_BASE_URL, UMBRACO_CLIENT_ID and
 UMBRACO_CLIENT_SECRET, and optionally UMBRACO_API_KEY (Delivery API) and UMBRACO_ACCESS.`,
+  logout: `umb logout [--site <name>]
+
+Removes the credentials that "umb login" saved for this site, and its cached token.`,
+  status: `umb status [--site <name>] [--refresh]
+
+The site, its version, the API user, your access level and whether the Delivery API is on. --refresh reads
+the site's API documents again.
+${output}`,
   access: `umb access <read|write|delete|admin> [--site <name>]
 
 Sets how far agents may go on this site. Each level includes the ones before it. Local sites start with
 delete, others with read. admin adds writes to users, user groups, security and the installation.
+
+  read     change nothing
+  write    create, change, publish, unpublish, and move to the recycle bin
+  delete   delete for good
+  admin    everything
+
+With credentials from the environment, set UMBRACO_ACCESS instead. Next to saved credentials that variable
+can only lower the level.
 This stops mistakes. The API user's own permissions in Umbraco are the real limit.`,
   schema: `umb schema [type ...] [--media]
 umb schema <type>.<property>
 
 Without arguments: every type with its properties, editors, allowed blocks and allowed children.
-With type.property: the JSON Schema for the value and the data type's settings.
+With type.property: the JSON Schema for the value, the data type's settings, and a shorter way to set it.
 ${output}`,
-  find: `umb find <text> [--kind document|media|element|document-type|media-type|data-type|member|template|dictionary] [--take 10]
+  find: `umb find <text> [--kind document|media|element|document-type|media-type|data-type|member|template]
+               [--take 10]
 
   umb find harbour --kind media
 ${output}`,
-  tree: `umb tree [id] [--media | --kind <resource>] [--depth 2] [--take 50]
+  tree: `umb tree [id or path] [--media | --kind <resource>] [--depth 2] [--take 50]
 
---kind takes any resource with a tree, such as document-type, data-type or template.
+--kind takes any resource with a tree, such as document-type, data-type, template or dictionary.
 
   umb tree --depth 3
   umb tree --kind document-type
@@ -87,31 +105,36 @@ Management API's own response.
 ${output}`,
   set: `umb set <id or path> alias=value ... [--culture da-DK] [--name "New name"] [--publish]
 
-Changes these values and leaves the rest as they are.
+Changes these values and leaves the rest as they are. A path finds a published page, through the Delivery
+API. Use the id for a draft.
 
   umb set /articles/first title="New title" --publish
 
 ${values}
 
 ${writes}
-  --publish      publish the changed cultures afterwards`,
+  --publish      publish the changed cultures afterwards, with any earlier draft changes in them`,
   create: `umb create <type alias> --parent <id, path or root> --name <name> alias=value ... [--culture en-US] [--publish] [--kind document|element|media]
 
   umb create article --parent /articles/ --name "Second" title="Second"
+
+Prints the id of the new item. An element goes in a library folder.
 
 ${values}
 
 ${writes}`,
   publish: `umb publish <id or path> [--culture da-DK]
 
-Publishes the unpublished changes, in every culture that has them or in one.
+Publishes the unpublished changes, in every culture that has them or in one. The plan shows what visitors
+will see change.
 ${writes}`,
   unpublish: `umb unpublish <id or path> [--culture da-DK]
 
+Takes it offline, and everything below it. The plan shows what refers to it.
 ${writes}`,
   trash: `umb trash <id or path>
 
-Moves it to the recycle bin. The plan shows what refers to it.
+Moves it and everything below it to the recycle bin. The plan shows what refers to it.
 ${writes}`,
   upload: `umb upload <file> [alias=value ...] [--parent <folder id>] [--name <name>] [--type <media type>]
 
@@ -125,6 +148,8 @@ can be read and saved by id. Types can be named by alias.
 
   umb edit document-type article 'properties[alias=title].name=Heading'
   umb edit data-type <id> --add 'values:={"alias":"maxChars","value":80}'
+
+Write a key that holds a dot as ["Umbraco.BlockList"].
 ${writes}`,
   delivery: `umb delivery [path or id] [--media] [--culture da-DK] [--expand ...] [--fields ...] [--preview] [--start-item ...]
 umb delivery [--fetch ...] [--filter ...] [--sort ...] [--take 10] [--skip 0]
@@ -161,4 +186,5 @@ Prints the agent skill for this version. To install it for your agent:
   npx skills add thebuilder/umbraco-cli`,
 }
 
+export const topics = Object.keys(commands)
 export const help = (command?: string) => (command && commands[command]) || overview

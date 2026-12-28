@@ -1,0 +1,43 @@
+---
+title: Troubleshooting
+description: What the exit codes mean, and what to check.
+seo:
+  image: /og/troubleshooting.png
+---
+
+| Exit code | Meaning |
+| --- | --- |
+| 1 | Umbraco refused the request. Its field errors are in the message. |
+| 2 | The command was written wrong, it found no such item, or the plan has changed |
+| 3 | Sign-in is missing or was rejected |
+| 4 | The site did not answer |
+| 5 | The [access level](/access) forbids it |
+| 70 | A bug in `umb`. Please report it. |
+
+## A path is not found
+
+Paths are looked up through the Delivery API, so they work for published pages on a site where it is on. Use the id from `umb find` or `umb tree` for a draft. For a path in another language, add `--culture`.
+
+## Git Bash changes a path
+
+Git Bash on Windows turns `/articles/` into a Windows path. Set `MSYS_NO_PATHCONV=1`, or use an id.
+
+## Umbraco returns 403
+
+The API user's group has no permission for it. Change the group in the backoffice under **Users**.
+
+## The plan has another id
+
+Something changed since the plan was made. Run the command without `--yes` and read the new plan.
+
+## An operation from a package is missing
+
+The site may serve no API documents, as most live sites do. See [Call any operation](/any-operation).
+
+## Search misses a new page
+
+Umbraco's search index can lag behind. `umb tree` reads the content itself.
+
+## Something else
+
+[Report it on GitHub](https://github.com/thebuilder/umbraco-cli/issues) with the command and its output. Leave out secrets.

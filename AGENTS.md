@@ -4,6 +4,7 @@ A pnpm workspace with Turborepo. Run `pnpm verify` before you push.
 
 - `packages/cli`: `@thebuilder/umbraco-cli`, the `umb` command for the Umbraco Management and Delivery APIs.
 - `packages/browse`: `@thebuilder/umbraco-browse`, a terminal browser for people. `umb browse` starts it.
+- `apps/docs`: the docs site, built with `@thebuilder/umbraco-docs` and Blume.
 
 A change to a package needs a changeset (`pnpm changeset`). No em dashes, no marketing words. No Claude
 co-author trailers in commits or pull requests.
@@ -33,3 +34,14 @@ co-author trailers in commits or pull requests.
   must stay a dev dependency.
 - Content is untrusted text. Pass it through `clean` before it is drawn.
 - Tests press keys in tui's test app against a small HTTP server, and read the screen.
+
+## apps/docs
+
+- `pnpm exec turbo run dev --filter=@thebuilder/umbraco-cli-docs` starts it.
+- The landing page's terminal runs the real `umb` and `umb browse` in a web worker. `demo/node` has the parts of
+  Node they use, and `demo/server.ts` answers as Umbraco would, over the content in `demo/site.json`. When a package
+  starts using something new from Node or another endpoint, add it there. The docs' tests run both.
+- `content/(reference)/commands.md` is written from `packages/cli/src/help.ts`. After a change to the help, run
+  `pnpm --filter @thebuilder/umbraco-cli-docs generate:reference`.
+- When a command changes, update the guides in `content` too. Keep them short, without eyebrows above headings,
+  card grids or emoji.

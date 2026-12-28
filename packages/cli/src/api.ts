@@ -5,11 +5,12 @@ import type { Catalog, Operation, Schema } from './catalog.ts'
 import { type Client, managementApi, type Query, type RequestOptions } from './client.ts'
 import { CliError } from './errors.ts'
 import { type OutputOptions, print } from './output.ts'
-import { bold, columns, dim } from './style.ts'
+import { bold, columns, dim, oneLine } from './style.ts'
 import { apply, type WriteOptions } from './plan.ts'
 import { Model } from './schema.ts'
 import { change, diff, parseAssignment, parseJson, readInput } from './values.ts'
 
+const isJson = (type: string | undefined) => type !== undefined && /[/+]json$/.test(type)
 const shortPath = (path: string) => path.replace(/^\/umbraco\/(management|delivery)\/api/, '')
 const listed = (o: Operation) => ({ id: o.id, method: o.method, path: o.path, summary: o.summary })
 
@@ -36,10 +37,10 @@ function describeOperation(catalog: Catalog, o: Operation, response?: boolean): 
   if (o.summary) lines.push(o.summary)
   lines.push(`Access: ${accessFor(o.method, normalizePath(o.path))}`)
   if (o.parameters.length) lines.push('Parameters:', ...o.parameters.map((p) => `  ${p.name}${p.required ? '' : '?'}: ${catalog.shape(o.api, p.schema)}${p.in === 'query' ? '' : ` (${p.in})`}`))
-  if (o.body) lines.push(o.body.type === 'application/json' ? 'Body:' : `Body (${o.body.type}, pass fields as name=value and files as name=@path):`, `  ${catalog.shape(o.api, o.body.schema)}`)
+  if (o.body) lines.push(o.body.type === 'application/json' ? 'Body:' : isJson(o.body.type) ? `Body (${o.body.type}):` : `Body (${o.body.type}, pass fields as name=value and files as name=@path):`, `  ${catalog.shape(o.api, o.body.schema)}`)
   if (response && o.response) lines.push('Response:', `  ${catalog.shape(o.api, o.response)}`)
   const sample = o.parameters.filter((p) => p.required).map((p) => ` ${p.name}=...`).join('')
-  lines.push(`Call: umb call ${o.id}${sample}${o.body?.type === 'application/json' ? " --body '{...}'" : ''}`)
+  lines.push(`Call: umb call ${o.id}${sample}${isJson(o.body?.type) ? " --body '{...}'" : ''}`)
   return lines.join('\n')
 }
 
@@ -76,7 +77,7 @@ export async function call(client: Client, catalog: Catalog, args: string[], opt
     else if (field) {
       form ??= new FormData()
       if (!value.startsWith('@')) form.set(field, value)
-      else if (existsSync(value.slice(1))) form.set(field, new Blob([readFileSync(value.slice(1))]), basename(value))
+      else if (existsSync(value.slice(1))) form.set(field, new Blob([readFileSync(value.slice(1))]), basename(value.slice(1)))
       else throw new CliError(`There is no file "${value.slice(1)}".`)
     } else {
       const known = [...operation!.parameters.map((p) => p.name), ...Object.keys(fields)]
@@ -87,15 +88,23 @@ export async function call(client: Client, catalog: Catalog, args: string[], opt
   if (missing.length) throw new CliError(`${operation!.id} needs ${missing.map((p) => `${p.name}=...`).join(' ')}`)
 
   const json = options.body === undefined ? undefined : readBody(options.body)
-  if (operation?.body?.type === 'application/json' && json === undefined && catalog.resolve(operation.api, operation.body.schema).required?.length) {
-    throw new CliError(`${operation.id} needs --body. Its shape:\n  ${catalog.shape(operation.api, operation.body.schema)}`)
+  if (isJson(operation?.body?.type) && json === undefined && catalog.resolve(operation!.api, operation!.body!.schema).required?.length) {
+    throw new CliError(`${operation!.id} needs --body. Its shape:\n  ${catalog.shape(operation!.api, operation!.body!.schema)}`)
   }
-  const request: RequestOptions = { query: query as Query, headers, json, form }
+  const request: RequestOptions = { query: query as Query, headers, json, form, jsonType: isJson(operation?.body?.type) ? operation!.body!.type : undefined }
   if (accessFor(method, normalizePath(path)) === 'read') {
     print((await client.request(method, path, request)).data, options)
     return
   }
-  const shown = json === undefined ? [] : [JSON.stringify(json, null, 2).slice(0, 4000)]
+  const field = (name: string, value: string) => `${name}: ${oneLine(value, 500)}`
+  const body = json === undefined ? [] : JSON.stringify(json, null, 2).split('\n')
+  const shown = [
+    ...Object.entries(query).flatMap(([name, list]) => list.map((value) => field(name, value))),
+    ...Object.entries(headers).map(([name, value]) => field(name, value)),
+    ...[...(form ?? [])].map(([name, value]) => (typeof value === 'string' ? field(name, value) : `${name}: the file ${value.name} (${value.size} bytes)`)),
+    ...body.slice(0, 200).map((line) => (line.length > 1000 ? `${line.slice(0, 1000)}... (${line.length - 1000} more characters)` : line)),
+    ...(body.length > 200 ? [`(${body.length - 200} more lines of the body are not shown)`] : []),
+  ]
   const formFields = form && (await Promise.all([...form].map(async ([k, v]) => [k, typeof v === 'string' ? v : Buffer.from(await v.arrayBuffer()).toString('base64')])))
   const reply = await apply(client, { title: `${operation ? `${operation.id}: ` : ''}${method} ${path}`, method, path, options: request, details: shown, fingerprint: [query, headers, json, formFields] }, options)
   if (!reply) return
@@ -134,6 +143,9 @@ export async function edit(client: Client, catalog: Catalog, resource: string, r
   for (const p of options.unset ?? []) change(after, p, 'unset')
   const unknown = Object.keys(after).filter((k) => !(k in (catalog.resolve(put.api, put.body?.schema).properties ?? after)))
   if (unknown.length) throw new CliError(`${resource} has no ${unknown.join(', ')}. It has: ${Object.keys(before).join(', ')}.`)
+  const kept = catalog.project(put.api, put.body?.schema, after)
+  const dropped = diff(kept, after).filter((line) => !line.startsWith('  '))
+  if (dropped.length) throw new CliError(`${resource} has no ${dropped.join(', ')}. "umb api ${put.id}" shows its fields.`)
   const details = diff(before, after)
   if (!details.length) {
     console.log('Nothing to change: it already has these values.')

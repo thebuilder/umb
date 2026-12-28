@@ -40,6 +40,28 @@ test('a diff shows where two long strings differ', () => {
   assert.match(lines[2]!, /Y"$/)
 })
 
+test('a diff follows an item by its id when its alias changes', () => {
+  assert.deepEqual(diff([{ id: '1', alias: 'title', name: 'Title' }], [{ id: '1', alias: 'heading', name: 'Title' }], 'properties'), ['properties[title].alias', '  - "title"', '  + "heading"'])
+})
+
+test('a diff says how much of a long change it leaves out', () => {
+  const [, from, to] = diff(`same ${'a'.repeat(1000)} end`, `same ${'b'.repeat(500)} end`)
+  assert.match(from!, /\(\d+ more changed characters\)$/)
+  assert.match(to!, /\(\d+ more changed characters\)$/)
+})
+
+test('a selector that fits several items is an error, not the first of them', () => {
+  const values = [{ alias: 'title', culture: 'en-US', value: 'Hi' }, { alias: 'title', culture: 'da-DK', value: 'Hej' }]
+  assert.throws(() => change({ values }, 'values[alias=title].value', 'set', 'x'), /2 items have alias=title\. Use an index: \[0\], \[1\]/)
+})
+
+test('a key can hold a dot', () => {
+  const root: any = { layout: { 'Umbraco.BlockList': [] } }
+  change(root, 'layout.Umbraco.BlockList', 'add', 1)
+  change(root, 'layout["Umbraco.RichText"]', 'add', 2)
+  assert.deepEqual(root, { layout: { 'Umbraco.BlockList': [1], 'Umbraco.RichText': [2] } })
+})
+
 test('a new order alone is still a change', () => {
   assert.deepEqual(diff([{ id: 1 }, { id: 2 }], [{ id: 2 }, { id: 1 }]), ['~ (all): new order'])
 })

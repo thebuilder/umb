@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, beforeEach, test } from 'node:test'
 
-// A stand-in for a site in production mode: it serves no API documents, so the CLI uses the bundled ones.
+// A stand-in for a live site: it serves no API documents, so the CLI uses the bundled ones.
 const id = '11111111-1111-1111-1111-111111111111'
 let requests: { method: string; url: string; authorization?: string; body: string }[] = []
 let tokens = 0
@@ -183,4 +183,10 @@ test('a mistyped command suggests the real one', async () => {
   assert.equal(result.code, 2)
   assert.match((await umb(['stauts'])).err, /Did you mean "status"/)
   assert.doesNotMatch(result.err, /Did you mean/)
+})
+
+test('JSON that is not for a terminal has no colours, whatever the environment asks for', async () => {
+  const result = await umb(['tree', '--json'], { FORCE_COLOR: '1' })
+  assert.equal(result.code, 0, result.err)
+  assert.match(JSON.stringify(JSON.parse(result.out)), /"Home"/)
 })

@@ -1,0 +1,32 @@
+---
+title: Call any operation
+description: Search the site's own API documents and call what you find.
+seo:
+  image: /og/any-operation.png
+---
+
+`umb api` reads the API documents from your site, so it knows the operations of your version and of the packages you installed.
+
+```sh
+umb api redirect                    # search
+umb api GetRedirectManagement       # its parameters, body and access level
+umb call GetRedirectManagement take=5
+```
+
+Path, query and header parameters go by name. Repeat a name for a list. A body goes in `--body`, as JSON or as a file:
+
+```sh
+umb call PutDictionaryById id=<id> --body @entry.json
+```
+
+`umb call` also takes a method and a path, for an endpoint the documents leave out:
+
+```sh
+umb call GET /umbraco/management/api/v1/server/information
+```
+
+Calls that write show their plan and need `--yes`, as every other command does.
+
+## Sites without API documents
+
+Umbraco serves no API documents when ASP.NET runs in its `Production` environment, as most live sites do. `umb` then uses a list it carries for that major version, which leaves out packages. `umb status` says which one it uses, and `--refresh` reads it again.

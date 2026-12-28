@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { type Access, parseAccess } from './access.ts'
+import { type Access, lower, parseAccess } from './access.ts'
 import { CliError, Exit } from './errors.ts'
 
 export interface Credentials {
@@ -17,6 +17,8 @@ export interface Site {
   name: string
   origin: string
   credentials?: Credentials
+  /** The credentials come from the environment, so nothing saved applies to them. */
+  fromEnv?: boolean
   access: Access
 }
 
@@ -44,9 +46,10 @@ export function writePrivate(path: string, content: string | Uint8Array) {
   renameSync(temporary, path)
 }
 
+/** This machine. A name such as 127.example.com is not. */
 export const isLoopback = (origin: string) => {
   const { hostname } = new URL(origin)
-  return hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '[::1]' || /^127\./.test(hostname)
+  return hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '[::1]' || /^127(\.\d+){3}$/.test(hostname)
 }
 
 export function parseOrigin(value: string): string {
@@ -80,6 +83,11 @@ export function readProject(): { path?: string; file: ProjectFile } {
   const path = findUp(projectFileName)
   return { path, file: path ? readJson<ProjectFile>(path, {}) : {} }
 }
+
+/** The name of the site with this address. An address it cannot read belongs to another site, and is reported when that one is used. */
+const siteNamed = (sites: Record<string, string>, origin: string) => Object.keys(sites).find((n) => URL.canParse(sites[n]!) && new URL(sites[n]!).origin === origin)
+
+export const projectSite = (origin: string) => siteNamed(readProject().file.sites ?? {}, origin)
 
 /** Adds a site to the nearest umb.json, or to a new one in this directory. Holds addresses, never secrets. */
 export function addToProject(name: string, origin: string): string {
@@ -141,15 +149,17 @@ export function resolveSite(requested?: string): Site {
 
   const clientId = env('UMBRACO_CLIENT_ID')
   const clientSecret = env('UMBRACO_CLIENT_SECRET')
-  const fromEnv = envOrigin && parseOrigin(envOrigin) === origin
+  const fromEnv = Boolean(envOrigin && clientId && clientSecret && parseOrigin(envOrigin) === origin)
   const saved = readCredentials()[origin]
-  const credentials: Credentials | undefined =
-    fromEnv && clientId && clientSecret ? { clientId, clientSecret, apiKey: env('UMBRACO_API_KEY') ?? saved?.apiKey } : saved
-  const envAccess = fromEnv ? env('UMBRACO_ACCESS') : undefined
+  const credentials: Credentials | undefined = fromEnv ? { clientId: clientId!, clientSecret: clientSecret!, apiKey: env('UMBRACO_API_KEY') ?? saved?.apiKey } : saved
+  const access = credentials?.access ?? defaultAccess(origin)
+  const envAccess = env('UMBRACO_ACCESS') ? parseAccess(env('UMBRACO_ACCESS')!) : undefined
   return {
-    name: Object.keys(sites).find((n) => parseOrigin(sites[n]!) === origin) ?? new URL(origin).host,
+    name: siteNamed(sites, origin) ?? new URL(origin).host,
     origin,
     credentials,
-    access: envAccess ? parseAccess(envAccess) : (credentials?.access ?? defaultAccess(origin)),
+    fromEnv,
+    // Next to saved credentials the variable can only lower what the person chose with "umb access".
+    access: envAccess ? (fromEnv ? envAccess : lower(envAccess, access)) : access,
   }
 }

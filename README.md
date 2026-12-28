@@ -14,7 +14,8 @@ umb login https://localhost:44300
 npx skills add thebuilder/umbraco-cli    # the skill for your agent
 ```
 
-The [CLI's README](packages/cli#readme) has the setup, the commands and the access levels.
+The [CLI's README](packages/cli#readme) has the setup, the commands and the access levels. The docs site is in
+[`apps/docs`](apps/docs).
 
 ## Work on it
 

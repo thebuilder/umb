@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { accessFor, allows, normalizePath } from './access.ts'
 import { cacheDir, isLoopback, type Site, writePrivate } from './config.ts'
 import { CliError, Exit } from './errors.ts'
+import { clean } from './style.ts'
 
 export type Query = Record<string, string | number | boolean | readonly string[] | undefined>
 
@@ -13,6 +14,8 @@ export interface RequestOptions {
   query?: Query
   headers?: Record<string, string | undefined>
   json?: unknown
+  /** The content type of `json`, when it is not application/json. */
+  jsonType?: string
   form?: FormData
   /** Return the response for a status other than 2xx, instead of throwing. */
   tolerate?: number[]
@@ -30,7 +33,7 @@ export const managementApi = '/umbraco/management/api/v1'
 
 /** Umbraco's problem details in readable lines. Keeps the field errors, which say what to fix. */
 export function describeProblem(data: any): string[] {
-  if (!data || typeof data !== 'object') return typeof data === 'string' && data && !data.startsWith('<') ? [data.slice(0, 500)] : []
+  if (!data || typeof data !== 'object') return typeof data === 'string' && data && !data.startsWith('<') ? [clean(data.slice(0, 500))] : []
   const lines = [data.title, data.detail, data.operationStatus && `Status: ${data.operationStatus}`]
   const errors = Array.isArray(data.errors) ? data.errors : data.errors ? [data.errors] : []
   for (const entry of errors) {
@@ -39,7 +42,7 @@ export function describeProblem(data: any): string[] {
   for (const key of ['missingProperties', 'invalidProperties', 'missingCultures', 'invalidCultures']) {
     if (data[key]?.length) lines.push(`  ${key}: ${data[key].join(', ')}`)
   }
-  return [...new Set(lines.filter((l): l is string => typeof l === 'string' && l !== ''))]
+  return [...new Set(lines.filter((l): l is string => typeof l === 'string' && l !== '').map(clean))]
 }
 
 const key = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 24)
@@ -69,12 +72,17 @@ export class Client {
     }
     let reply = await send()
     if (reply.status === 401 && !delivery) {
-      this.#forgetToken()
+      this.forgetToken()
       reply = await send()
     }
     this.#printNotifications(reply)
     if ((reply.status >= 200 && reply.status < 300) || options.tolerate?.includes(reply.status)) return reply
-    throw this.#failure(method, path, reply)
+    throw this.#failure(method, path, reply, options)
+  }
+
+  /** Something worth knowing next to the result. A program that draws the whole terminal does not show it. */
+  note(text: string) {
+    if (!this.#quiet) console.error(text)
   }
 
   async get(path: string, query?: Query): Promise<any> {
@@ -95,12 +103,12 @@ export class Client {
     )
   }
 
-  #failure(method: string, path: string, reply: Reply): CliError {
+  #failure(method: string, path: string, reply: Reply, options: RequestOptions): CliError {
     const lines = [`${method} ${path} returned ${reply.status}.`, ...describeProblem(reply.data)]
     const { status } = reply
     if (status === 403) lines.push('The API user has no permission for this. Its user group in Umbraco decides that.')
-    if (status === 401 && path.includes('/delivery/')) lines.push('The Delivery API is private here. It needs the API key, which "umb login" can store.')
-    if (status === 404 && path.includes('/delivery/')) lines.push('Nothing is published there, or the Delivery API is off.')
+    if (status === 401 && path.includes('/delivery/')) lines.push(`${options.headers?.preview ? 'A preview' : 'The Delivery API is private here, so it'} needs the Delivery API key. "umb login" can store it, or set UMBRACO_API_KEY next to the other variables.`)
+    if (status === 404 && path.includes('/delivery/')) lines.push(`Nothing is published there${options.headers?.['accept-language'] ? '' : ' in the default language (add --culture for a path in another one)'}, or the Delivery API is off.`)
     if (status >= 300 && status < 400) lines.push(`The site redirects to ${reply.headers.location}. Use that address for the site.`)
     return new CliError(lines.join('\n'), status === 401 ? Exit.auth : Exit.refused)
   }
@@ -111,7 +119,7 @@ export class Client {
     if (this.#quiet || typeof header !== 'string') return
     try {
       for (const n of JSON.parse(header)) {
-        if (n.type === 'Warning' || n.type === 'Error') console.error(`${n.type}: ${[n.header, n.message].filter(Boolean).join(' - ')}`)
+        if (n.type === 'Warning' || n.type === 'Error') this.note(`${n.type}: ${clean([n.header, n.message].filter(Boolean).join(' - '))}`)
       }
     } catch {
       // A header we cannot read is not worth failing a finished request for.
@@ -123,9 +131,9 @@ export class Client {
     return join(cacheDir(), `token-${key(`${this.site.origin}\n${clientId}\n${clientSecret}`)}.json`)
   }
 
-  #forgetToken() {
+  forgetToken() {
     this.#token = undefined
-    rmSync(this.#tokenPath, { force: true })
+    if (this.site.credentials) rmSync(this.#tokenPath, { force: true })
   }
 
   async #authenticate(): Promise<string> {
@@ -159,7 +167,11 @@ export class Client {
       for (const item of [value].flat()) if (item !== undefined) url.searchParams.append(name, String(item))
     }
     const headers: Record<string, string> = { accept: 'application/json' }
-    for (const [name, value] of Object.entries(options.headers ?? {})) if (value) headers[name] = value
+    for (const [name, value] of Object.entries(options.headers ?? {})) {
+      if (!value) continue
+      if (/[^\t\x20-\x7e\x80-\xff]/.test(value)) throw new CliError(`"${clean(value)}" cannot go in the ${name} header. Use an id.`)
+      headers[name] = value
+    }
 
     let body: Buffer | undefined
     if (options.form) {
@@ -167,7 +179,7 @@ export class Client {
       headers['content-type'] = encoded.headers.get('content-type')!
       body = Buffer.from(await encoded.arrayBuffer())
     } else if (options.json !== undefined) {
-      headers['content-type'] = 'application/json'
+      headers['content-type'] = options.jsonType ?? 'application/json'
       body = Buffer.from(JSON.stringify(options.json))
     }
     if (body) headers['content-length'] = String(body.length)
@@ -190,10 +202,14 @@ export class Client {
       if (noted) process.stderr.write('\r\x1b[K')
     }
     return new Promise<Reply>((resolve, reject) => {
+      const fail = (error: NodeJS.ErrnoException) => {
+        const reason = error.code === 'ECONNREFUSED' ? 'nothing is listening there. Is the site running?' : error.message || error.code
+        reject(new CliError(`Could not reach ${url.origin}: ${reason}`, Exit.network))
+      }
       const request = (secure ? https : http).request(url, { method, headers, agent: this.#agent, timeout: timeoutMs }, (response) => {
         const chunks: Buffer[] = []
         response.on('data', (chunk) => chunks.push(chunk))
-        response.on('error', reject)
+        response.on('error', () => fail(new Error('the connection broke before the whole answer came')))
         response.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf8')
           let data: unknown = text
@@ -208,10 +224,7 @@ export class Client {
         })
       })
       request.on('timeout', () => request.destroy(new Error(`no answer in ${timeoutMs / 1000} seconds`)))
-      request.on('error', (error: NodeJS.ErrnoException) => {
-        const reason = error.code === 'ECONNREFUSED' ? 'nothing is listening there. Is the site running?' : error.message || error.code
-        reject(new CliError(`Could not reach ${url.origin}: ${reason}`, Exit.network))
-      })
+      request.on('error', fail)
       request.end(body)
     }).finally(done)
   }

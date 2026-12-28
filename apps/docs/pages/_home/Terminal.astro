@@ -1,0 +1,49 @@
+---
+import "@xterm/xterm/css/xterm.css";
+import { theme } from "../../demo/theme.ts";
+
+interface Props {
+  /** The commands it runs by itself. */
+  start: string[];
+  /** The first screen as HTML, shown until the script has started the real one. */
+  screen: string;
+  /** Buttons above the terminal that run a command. */
+  examples?: { label: string; command: string }[];
+  /** A button that runs the start again, for when the reader has quit it. */
+  again?: string;
+}
+
+const { start, screen, examples = [], again } = Astro.props;
+---
+
+<figure class="demo reveal" style="--i: 6" data-umb-demo data-start={JSON.stringify(start)} data-mode="busy">
+  {examples.length > 0 && (
+    <div class="demo__examples" role="group" aria-label="Examples to run">
+      {examples.map(({ label, command }) => <button type="button" data-run={command} disabled>{label}</button>)}
+    </div>
+  )}
+  <div class="demo__frame" style={`background:${theme.background};color:${theme.foreground}`}>
+    <div class="demo__screen" data-screen><pre set:html={screen} /></div>
+    <div class="demo__keys" data-for="browse" role="group" aria-label="Keys">
+      <button type="button" data-key="up" aria-label="Up">↑</button>
+      <button type="button" data-key="down" aria-label="Down">↓</button>
+      <button type="button" data-key="left" aria-label="Close, or back to the tree">←</button>
+      <button type="button" data-key="right" aria-label="Open">→</button>
+      <button type="button" data-key="enter">Enter</button>
+      <button type="button" data-key="s">Search</button>
+      <button type="button" data-key="q">Quit</button>
+    </div>
+    <div class="demo__keys" data-for="question" role="group" aria-label="Answer">
+      <button type="button" data-key={"y\r"}>Yes</button>
+      <button type="button" data-key={"n\r"}>No</button>
+    </div>
+    {again && (
+      <div class="demo__keys" data-for="prompt">
+        <button type="button" data-run={start.at(-1)} disabled>{again}</button>
+      </div>
+    )}
+  </div>
+  <figcaption><slot /></figcaption>
+</figure>
+
+<script is:inline type="module" src="/demo/terminal.js"></script>

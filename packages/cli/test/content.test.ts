@@ -1,0 +1,269 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import http from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, beforeEach, test } from 'node:test'
+
+// A stand-in for a site with one page, that keeps what it is sent. Like Umbraco, it answers 200 to values it does not keep.
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const [page, photo, shared, folder, teaser] = [1, 2, 3, 4, 6].map(id) as [string, string, string, string, string]
+const text = { type: ['string', 'null'] }
+const schemas: Record<string, unknown> = {
+  title: text,
+  summary: text,
+  image: { type: ['array', 'null'], maxItems: 1, items: { type: 'object', required: ['key', 'mediaKey'], properties: { key: { type: 'string', format: 'uuid' }, mediaKey: { type: 'string', format: 'uuid' } } } },
+  related: { type: ['array', 'null'], items: { type: 'object', required: ['type', 'unique'], properties: { type: { type: 'string', enum: ['document', 'media'] }, unique: { type: 'string', format: 'uuid' } } } },
+  body: { type: ['object', 'null'], properties: { markup: { type: 'string' }, blocks: { type: ['object', 'null'] } } },
+}
+const value = (alias: string, value: unknown) => ({ alias, culture: null, segment: null, value })
+
+let draft: any
+let live: any
+let forgets: string[] = []
+let requests: { method: string; path: string; body: string }[] = []
+let server: http.Server
+let origin: string
+let home: string
+
+function answer(method: string, url: URL, body: string): [number, unknown?] {
+  const path = url.pathname.replace('/umbraco/management/api/v1/', '')
+  const ids = url.searchParams.getAll('id')
+  if (path === 'security/back-office/token') return [200, { access_token: 't', expires_in: 300 }]
+  if (path === 'server/information') return [200, { version: '18.4.0' }]
+  if (path === `document-type/${teaser}`) return [200, { id: teaser, alias: 'teaser', name: 'Teaser', compositions: [], properties: [{ id: id(20), alias: 'heading', name: 'Heading', dataType: { id: id(21) } }] }]
+  if (path === `document/${page}` && method === 'GET') return [200, draft]
+  if (path === `document/${page}` && method === 'PUT') {
+    const sent = JSON.parse(body)
+    draft = { ...draft, values: sent.values.map((v: any) => (forgets.includes(v.alias) ? { ...v, value: null } : v)) }
+    return [200]
+  }
+  if (path === `document/${page}/published`) return live ? [200, live] : [404]
+  if (path === `document/${page}/referenced-by`) return [200, { total: 1, items: [{ id: shared, name: 'Teaser' }] }]
+  if (path === 'tree/document/children') return [200, { total: 2, items: [{ id: id(7), variants: [{ name: 'Below' }] }, { id: id(8), variants: [{ name: 'Lower' }] }] }]
+  if (path === `document/${page}/referenced-descendants`) return [200, { total: 1, items: [{ id: id(7) }] }]
+  if (path === `recycle-bin/document/${page}/original-parent`) return [200, { id: shared }]
+  if (path === `element/folder/${folder}`) return [200, { id: folder, name: 'Teasers' }]
+  if (path === 'document-type/page') return [200, { id: 'page', alias: 'page', compositions: [], properties: Object.keys(schemas).map((alias) => ({ alias, variesByCulture: false, dataType: { id: alias } })) }]
+  if (path === 'media-type/image') return [200, { id: 'image', alias: 'Image', compositions: [], properties: [] }]
+  if (path === 'item/media-type/allowed') return [200, { total: 1, items: [{ id: 'image', name: 'Image', matchedFileExtension: true }] }]
+  if (path === 'media/urls') return [200, [{ urlInfos: [] }]]
+  if (path === 'data-type/schemas/batch') return [200, { items: ids.map((d) => ({ id: d, jsonSchema: schemas[d] })) }]
+  if (path === 'item/media') return [200, ids.filter((i) => i === photo).map((i) => ({ id: i }))]
+  if (path === 'item/document') return [200, ids.filter((i) => i === shared).map((i) => ({ id: i }))]
+  if (path === 'item/document/search') return [200, { total: 1, items: [{ id: page, variants: [{ name: 'Bad\u001b[2Jname\u009b1m', culture: null, state: 'Draft' }] }] }]
+  if (url.pathname.includes('/item/')) return [200, { total: 0, items: [] }]
+  if (method === 'PUT' || method === 'POST') return [200]
+  return [404, { title: 'Not found' }]
+}
+
+before(async () => {
+  server = http.createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    const url = new URL(request.url!, 'http://site')
+    requests.push({ method: request.method!, path: url.pathname.replace('/umbraco/management/api/v1/', ''), body })
+    if (url.pathname.endsWith('/half')) {
+      response.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' })
+      response.write('{"a":')
+      return void setTimeout(() => response.destroy(), 20)
+    }
+    const [status, data] = answer(request.method!, url, body)
+    response.writeHead(status, { 'content-type': 'application/json' }).end(data === undefined ? '' : JSON.stringify(data))
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+})
+after(() => server.close())
+beforeEach(() => {
+  requests = []
+  forgets = []
+  draft = { id: page, isTrashed: false, template: null, documentType: { id: 'page' }, values: [value('title', 'Old')], variants: [{ name: 'Page', culture: null, segment: null, state: 'Published' }] }
+  live = structuredClone(draft)
+  home = mkdtempSync(join(tmpdir(), 'umb-test-'))
+})
+
+function umb(args: string[], env: Record<string, string> = {}): Promise<{ code: number; out: string; err: string }> {
+  const child = spawn(process.execPath, [join(import.meta.dirname, '../src/cli.ts'), ...args], {
+    cwd: home,
+    env: { PATH: process.env.PATH, HOME: home, TMPDIR: home, XDG_CACHE_HOME: join(home, 'cache'), XDG_CONFIG_HOME: join(home, 'config'), UMBRACO_BASE_URL: origin, UMBRACO_CLIENT_ID: 'umbraco-back-office-x', UMBRACO_CLIENT_SECRET: 'very-secret', ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let out = ''
+  let err = ''
+  child.stdout.on('data', (d) => (out += d))
+  child.stderr.on('data', (d) => (err += d))
+  return new Promise((resolve) => child.on('close', (code) => resolve({ code: code ?? -1, out, err })))
+}
+const changes = () => requests.filter((r) => /^(PUT|POST|DELETE)$/.test(r.method) && !/validate|token$/.test(r.path)).map((r) => `${r.method} ${r.path}`)
+const stored = (alias: string) => draft.values.find((v: any) => v.alias === alias)?.value
+const planOf = (out: string) => /--plan (\w+)/.exec(out)![1]!
+
+test('a pick of something that does not exist is refused before anything is sent', async () => {
+  const result = await umb(['set', page, `image:=[{"key":"${id(9)}","mediaKey":"${id(99)}"}]`, '--yes'])
+  assert.equal(result.code, 2)
+  assert.match(result.err, new RegExp(`no media with id ${id(99)}`))
+  assert.deepEqual(changes(), [])
+})
+
+test('a value that is wrong on the inside is refused, and says where', async () => {
+  const result = await umb(['set', page, `related:=["${shared}"]`, '--yes'])
+  assert.equal(result.code, 2)
+  assert.match(result.err, /related: \[0\] must be object, not string\. Run "umb schema page\.related"/)
+  assert.deepEqual(changes(), [])
+})
+
+test('a value that Umbraco did not keep is an error, and is not published', async () => {
+  forgets = ['summary']
+  const result = await umb(['set', page, 'summary=Hello', '--publish', '--yes'])
+  assert.equal(result.code, 1)
+  assert.match(result.err, /did not keep all of summary/)
+  assert.deepEqual(changes(), [`PUT document/${page}`])
+})
+
+test('pickers take ids and rich text takes HTML', async () => {
+  const change = ['set', page, `image=${photo}`, `related=${shared}`, 'body=<p>Hi</p>']
+  const plan = planOf((await umb(change)).out)
+  const result = await umb([...change, '--yes', '--plan', plan])
+  assert.equal(result.code, 0, result.err)
+  assert.equal(stored('image')[0].mediaKey, photo)
+  assert.match(stored('image')[0].key, /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
+  assert.deepEqual(stored('related'), [{ type: 'document', unique: shared }])
+  assert.deepEqual(stored('body'), { blocks: { layout: {}, contentData: [], settingsData: [], expose: [] }, markup: '<p>Hi</p>' })
+})
+
+test('new HTML keeps the blocks of the rich text it replaces', async () => {
+  const blocks = { layout: { 'Umbraco.RichText': [{ contentKey: 'k' }] }, contentData: [{ key: 'k' }], settingsData: [], expose: [{ contentKey: 'k' }] }
+  draft.values.push(value('body', { markup: '<p>Old</p>', blocks }))
+  await umb(['set', page, 'body=<p>New</p>', '--yes'])
+  assert.deepEqual(stored('body'), { markup: '<p>New</p>', blocks })
+})
+
+test('publishing a change shows the earlier drafts that go live with it', async () => {
+  draft.values.push(value('summary', 'Not ready'))
+  draft.variants[0].state = 'PublishedPendingChanges'
+  const plan = await umb(['set', page, 'title=New', '--publish'])
+  assert.match(plan.out, /earlier draft changes live:\nvalues\[summary\]\n {2}\+ .*Not ready/)
+  // The draft can change in between without a change to what this command writes.
+  live.values.push(value('summary', 'Not ready'))
+  assert.match((await umb(['set', page, 'title=New', '--publish', '--yes', '--plan', planOf(plan.out)])).err, /Something changed/)
+})
+
+test('a publish plan shows what visitors will see change', async () => {
+  draft.values = [value('title', 'Draft title')]
+  draft.variants[0].state = 'PublishedPendingChanges'
+  assert.match((await umb(['publish', page])).out, /- "Old"\n {2}\+ "Draft title"/)
+  live = undefined
+  assert.match((await umb(['publish', page])).out, /not live yet/)
+})
+
+test('a page with languages and nothing live asks which one to publish', async () => {
+  draft.variants = [{ name: 'Page', culture: 'en-US', segment: null, state: 'Draft' }, { name: 'Side', culture: 'da-DK', segment: null, state: 'Draft' }]
+  const result = await umb(['set', page, 'title=New', '--publish', '--yes'])
+  assert.equal(result.code, 2)
+  assert.match(result.err, /--culture\. It has: en-US, da-DK/)
+  assert.deepEqual(changes(), [])
+  assert.match((await umb(['publish', page, '--culture', 'da'])).err, /Did you mean da-DK/)
+})
+
+test('trash shows what is below and what refers to it, and its plan covers the content', async () => {
+  const plan = await umb(['trash', page])
+  assert.match(plan.out, /1 item refers to it: Teaser\n2 items directly below: Below, Lower\nEverything below goes along\.\nOther items refer to 1 item below it\./)
+  draft.values = [value('title', 'Edited since')]
+  assert.match((await umb(['trash', page, '--yes', '--plan', planOf(plan.out)])).err, /Something changed/)
+  assert.deepEqual(changes(), [])
+  assert.match((await umb(['trash', page, '--yes'])).out, new RegExp(`umb call PutRecycleBinDocumentByIdRestore id=${page} --body '\\{"target":\\{"id":"${shared}"\\}\\}'`))
+})
+
+test('a plan for one site does not fit another', async () => {
+  const plan = planOf((await umb(['set', page, 'title=New'])).out)
+  const result = await umb(['set', page, 'title=New', '--yes', '--plan', plan], { UMBRACO_BASE_URL: origin.replace('127.0.0.1', 'localhost') })
+  assert.match(result.err, /Something changed/)
+  assert.deepEqual(changes(), [])
+})
+
+test('an upload sends the file only when the plan fits', async () => {
+  const file = join(home, 'photo.jpg')
+  writeFileSync(file, 'x')
+  assert.match((await umb(['upload', file, '--yes', '--plan', 'deadbeef'])).err, /Something changed/)
+  assert.deepEqual(changes(), [])
+  assert.equal((await umb(['upload', file, '--yes'])).code, 0)
+  assert.deepEqual(changes(), ['POST temporary-file', 'POST media'])
+})
+
+test('an empty flag is an error, because it would drop a check', async () => {
+  const result = await umb(['set', page, 'title=New', '--yes', '--plan', ''])
+  assert.equal(result.code, 2)
+  assert.match(result.err, /--plan is empty/)
+  assert.deepEqual(changes(), [])
+})
+
+test('a plan for any operation shows its query and files, and says what it leaves out', async () => {
+  const file = join(home, 'a.txt')
+  writeFileSync(file, 'hello')
+  assert.match((await umb(['call', 'PostTemporaryFile', `Id=${id(5)}`, `File=@${file}`])).out, /File: the file a\.txt \(5 bytes\)/)
+  const result = await umb(['call', 'PUT', '/umbraco/management/api/v1/x', 'force=true', '--body', JSON.stringify(Array.from({ length: 300 }, (_, i) => i))])
+  assert.match(result.out, /force: true/)
+  assert.match(result.out, /102 more lines of the body are not shown/)
+})
+
+test('edit refuses a field that Umbraco would drop', async () => {
+  const result = await umb(['edit', 'document-type', teaser, 'properties[alias=heading].nam=Title', '--yes'])
+  assert.match(result.err, /document-type has no properties\[heading\]\.nam/)
+  assert.deepEqual(changes(), [])
+  await umb(['edit', 'document-type', teaser, 'properties[alias=heading].name=Title', '--yes'])
+  assert.deepEqual(changes(), [`PUT document-type/${teaser}`])
+})
+
+test('UMBRACO_ACCESS lowers the level of saved credentials and cannot raise it', async () => {
+  const save = (access: string) => {
+    mkdirSync(join(home, 'config/umb'), { recursive: true })
+    writeFileSync(join(home, 'config/umb/credentials.json'), JSON.stringify({ [origin]: { clientId: 'x', clientSecret: 'y', access } }))
+    writeFileSync(join(home, 'umb.json'), JSON.stringify({ default: 'local', sites: { broken: 'http://cms.example.com', local: origin } }))
+  }
+  const saved = { UMBRACO_BASE_URL: '', UMBRACO_CLIENT_ID: '', UMBRACO_CLIENT_SECRET: '' }
+  save('delete')
+  assert.equal((await umb(['set', page, 'title=New', '--yes'], { ...saved, UMBRACO_ACCESS: 'read' })).code, 5)
+  save('read')
+  assert.equal((await umb(['set', page, 'title=New', '--yes'], { ...saved, UMBRACO_ACCESS: 'admin' })).code, 5)
+  assert.deepEqual(changes(), [])
+  assert.equal((await umb(['get', page, '--raw'], saved)).code, 0)
+})
+
+test('a name that starts like a loopback address is not this machine', async () => {
+  const result = await umb(['status'], { UMBRACO_BASE_URL: 'http://127.0.0.1.example.com' })
+  assert.match(result.err, /Use https/)
+})
+
+test('an address of another site in umb.json is refused', async () => {
+  writeFileSync(join(home, 'umb.json'), JSON.stringify({ default: 'local', sites: { local: origin, live: 'https://cms.example.com' } }))
+  const result = await umb(['trash', `https://cms.example.com/umbraco/section/content/workspace/document/edit/${page}`, '--yes'])
+  assert.match(result.err, /is the site "live".*Add --site live/)
+  assert.deepEqual(changes(), [])
+})
+
+test('names cannot send commands to the terminal', async () => {
+  const listed = await umb(['find', 'bad'])
+  assert.match(listed.out, /Bad\[2Jname1m/)
+  const data = await umb(['find', 'bad', '--json'])
+  assert.doesNotMatch(data.out, /[\u001b\u009b]/)
+  assert.equal(JSON.parse(data.out)[0].items[0].name, 'Bad\u001b[2Jname\u009b1m')
+})
+
+test('an answer that breaks off is a network error', async () => {
+  const result = await umb(['call', 'GET', '/umbraco/management/api/v1/half'])
+  assert.equal(result.code, 4)
+  assert.match(result.err, /connection broke/)
+})
+
+test('an element goes in a library folder', async () => {
+  const result = await umb(['create', teaser, '--kind', 'element', '--parent', folder, '--name', 'x', '--yes'])
+  assert.equal(result.code, 0, result.err)
+  assert.deepEqual(JSON.parse(requests.find((r) => r.method === 'POST' && r.path === 'element')!.body).parent, { id: folder })
+})
+
+test('a picked field that is not there is named', async () => {
+  const result = await umb(['find', 'bad', '--json', '--pick', 'items.nam'])
+  assert.match(result.err, /Nothing here has "items\.nam"\. There is: id, name, state/)
+})

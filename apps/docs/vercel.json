@@ -1,0 +1,4 @@
+{
+  "buildCommand": "pnpm -w exec turbo run build --filter=@thebuilder/umbraco-cli-docs",
+  "outputDirectory": "dist"
+}

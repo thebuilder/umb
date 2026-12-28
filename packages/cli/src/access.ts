@@ -12,6 +12,8 @@ export function parseAccess(value: string): Access {
 
 export const allows = (granted: Access, needed: Access) => levels.indexOf(granted) >= levels.indexOf(needed)
 
+export const lower = (a: Access, b: Access): Access => (allows(a, b) ? b : a)
+
 /** Writes to these could hand out rights or change the installation itself. */
 const adminResources = new Set(['user', 'user-group', 'security', 'install', 'upgrade', 'package', 'server', 'telemetry'])
 

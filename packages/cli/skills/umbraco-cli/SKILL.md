@@ -20,6 +20,10 @@ for the client secret in chat, and never put it in a file or an argument.
 - `umb get <id or path>` shows the draft. `umb delivery <path>` shows what the frontend gets.
 - `umb api <words>` finds any other operation, `umb api <id>` shows its parameters and body, and
   `umb call <id> name=value` calls it. Don't guess endpoints.
+- `umb help <command>` has every option.
+
+Paths such as /articles/first only find published pages, and need the Delivery API. Use the id for a draft.
+`create` prints it, and `umb tree` shows it.
 
 Lists are short text. Add `--json` to parse one, and `--pick items.id,items.name` for only some fields.
 
@@ -34,11 +38,13 @@ Lists are short text. Add `--json` to parse one, and `--pick items.id,items.name
 umb set /articles/first title="New title" summary=@summary.txt
 umb set <id> title@da-DK="Ny titel" --publish
 umb create article --parent /articles/ --name "Second" title="Second"
+umb set <id> body=@body.html image=<media id> related=<id>,<id> sections:=@sections.json
 umb upload photo.jpg --parent <folder id>
 umb edit document-type article 'properties[alias=title].name=Heading'
 ```
 
-`set` saves a draft. Nothing is live until `--publish` or `umb publish`.
+`set` saves a draft. Nothing is live until `--publish` or `umb publish`. Publishing takes the whole draft. When
+the plan lists earlier draft changes that go live too, ask before you go on.
 
 To change one block, address it by key: `'blocks.contentData[key=<key>].values[alias=heading].value=Hello'`.
 To add a block, copy the structure of an existing one: `contentData`, `layout` and `expose` must all name

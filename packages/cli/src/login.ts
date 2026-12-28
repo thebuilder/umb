@@ -35,6 +35,7 @@ What its user group may do in Umbraco is what the agent may do.\n`)
 
 export async function setAccess(site: Site, level: Access) {
   needTerminal(`umb access ${level}`)
+  if (site.fromEnv) throw new CliError(`The credentials for ${site.origin} come from UMBRACO_CLIENT_ID and UMBRACO_CLIENT_SECRET. Set UMBRACO_ACCESS=${level} next to them instead.`)
   if (!site.credentials) throw new CliError(`Run "umb login ${site.origin}" first.`, Exit.auth)
   if ((await ask(`Give agents "${level}" access to ${site.origin}? Type yes`)) !== 'yes') throw new CliError('Nothing changed.')
   saveCredentials(site.origin, { ...site.credentials, access: level })
