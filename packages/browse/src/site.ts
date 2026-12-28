@@ -91,21 +91,24 @@ export class Site {
   }
 
   /** Items by words in their name, or the one item at an address or with an id. */
-  async search(query: string): Promise<Result[]> {
+  async search(query: string): Promise<{ results: Result[]; totals: Partial<Record<Kind, number>> }> {
     if (isReference(query)) {
       try {
-        return await this.describe([await locate(this.client, this.#catalog, query)])
+        return { results: await this.describe([await locate(this.client, this.#catalog, query)]), totals: {} }
       } catch (error) {
         // Not there is an answer, the rest is not.
-        if (error instanceof CliError && error.exitCode === Exit.usage) return []
+        if (error instanceof CliError && error.exitCode === Exit.usage) return { results: [], totals: {} }
         throw error
       }
     }
+    const totals: Partial<Record<Kind, number>> = {}
     const found = this.kinds.map(async (kind) => {
       const reply = await this.client.request('GET', `${managementApi}/item/${kind}/search`, { query: { query, take: 20 }, tolerate: [403] })
-      return reply.status === 200 ? this.#withPaths(kind, reply.data.items) : []
+      if (reply.status !== 200) return []
+      totals[kind] = reply.data.total
+      return this.#withPaths(kind, reply.data.items)
     })
-    return (await Promise.all(found)).flat()
+    return { results: (await Promise.all(found)).flat(), totals }
   }
 
   /** The same for items we know, in their order. Leaves out what is gone. */

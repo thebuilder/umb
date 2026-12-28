@@ -44,9 +44,9 @@ test('search finds a page by its name, its id and its address', async () => {
   const page = await site.page(home!)
   const url = page.urls[0]!.url
   for (const query of [home!.id, new URL(url, client.site.origin).href, `${client.site.origin}/umbraco/section/content/workspace/document/edit/${home!.id}`]) {
-    assert.deepEqual((await site.search(query)).map((r) => r.id), [home!.id], query)
+    assert.deepEqual((await site.search(query)).results.map((r) => r.id), [home!.id], query)
   }
   const child = (await site.children('document', home!.id, 0)).items[0]!
-  const found = (await site.search(child.variants[0]!.name)).find((r) => r.id === child.id)
+  const found = (await site.search(child.variants[0]!.name)).results.find((r) => r.id === child.id)
   assert.equal(found?.path[0]?.[0]?.name, home!.variants[0]!.name)
 })

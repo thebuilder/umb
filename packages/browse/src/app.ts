@@ -70,6 +70,8 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
   interface Search {
     query: string
     results: Result[]
+    /** How many there are of each kind. The list has the first ones. */
+    totals: Partial<Record<Kind, number>>
     selected: number
     top: number
     state: 'busy' | 'done'
@@ -78,7 +80,8 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
   }
   let search: Search | undefined
 
-  let timer: NodeJS.Timeout | undefined
+  // A page and a search each wait for their own pause, so that one does not call off the other.
+  const timers: { page?: NodeJS.Timeout; search?: NodeJS.Timeout } = {}
   const running = new Set<Promise<void>>()
   /** Runs something in the background and shows its error, if any. */
   const start = (work: () => Promise<void>) => {
@@ -94,10 +97,10 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     running.add(run)
   }
   /** Waits for a pause in the keys, so holding an arrow does not ask for every page it passes. */
-  const soon = (ms: number, work: () => Promise<void>) => {
-    clearTimeout(timer)
-    timer = setTimeout(() => {
-      timer = undefined
+  const soon = (what: keyof typeof timers, ms: number, work: () => Promise<void>) => {
+    clearTimeout(timers[what])
+    timers[what] = setTimeout(() => {
+      timers[what] = undefined
       start(work)
     }, ms)
   }
@@ -151,6 +154,13 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     if (kind === of && !shown) select(0, 0)
   }
 
+  /** Looks up the names a page shows. Another language can show others. */
+  async function loadNames(of: Page) {
+    const wanted: { kind: Named; id: string }[] = []
+    renderPage(of, { width: 80, culture, name: (kind, id) => void wanted.push({ kind, id }) })
+    await site.loadNames(wanted)
+  }
+
   async function readPage(ref: Ref) {
     const same = () => shown?.id === ref.id
     try {
@@ -158,10 +168,8 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
       if (!same()) return
       learnCultures(read.variants)
       page = read
-      const wanted: { kind: Named; id: string }[] = []
-      renderPage(read, { width: 80, culture, name: (of, id) => void wanted.push({ kind: of, id }) })
       host.redraw()
-      await site.loadNames(wanted)
+      await loadNames(read)
     } catch (error) {
       if (!(error instanceof CliError)) throw error
       if (same()) pageError = error.message
@@ -175,8 +183,8 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     page = undefined
     pageError = ''
     line = pageTop = 0
-    clearTimeout(timer)
-    if (ref) soon(wait, () => readPage(ref))
+    clearTimeout(timers.page)
+    if (ref) soon('page', wait, () => readPage(ref))
   }
 
   function select(index: number, wait = 120) {
@@ -291,15 +299,15 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
 
   /** Searches, or lists what was opened before when there is nothing to search for. */
   function setQuery(query: string, options: { pasted?: boolean; wait?: number } = {}) {
-    const current: Search = (search ??= { query, results: [], selected: 0, top: 0, state: 'busy', go: false })
+    const current: Search = (search ??= { query, results: [], totals: {}, selected: 0, top: 0, state: 'busy', go: false })
     const words = query.trim()
     Object.assign(current, { query, state: 'busy', go: options.pasted === true && isReference(words) })
-    soon(options.wait ?? 200, async () => {
+    soon('search', options.wait ?? 200, async () => {
       const stale = () => search !== current || current.query !== query
       try {
-        const results = await (words ? site.search(words) : site.describe(recent.filter((r) => r.id !== shown?.id)))
+        const { results, totals } = words ? await site.search(words) : { results: await site.describe(recent.filter((r) => r.id !== shown?.id)), totals: {} }
         if (stale()) return
-        Object.assign(current, { results, selected: 0, top: 0, state: 'done' })
+        Object.assign(current, { results, totals, selected: 0, top: 0, state: 'done' })
         if (current.go && results[0]) go(results[0])
       } catch (error) {
         if (!stale()) Object.assign(current, { results: [], state: 'done' })
@@ -334,6 +342,8 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     } else if (matchesShortcut(key, 'r')) reload()
     else if (matchesShortcut(key, 'l')) {
       if (cultures.length > 1) culture = cultures[(cultures.indexOf(culture ?? '') + 1) % cultures.length]!
+      const read = page
+      if (read) start(() => loadNames(read))
     } else if (matchesShortcut(key, 'm')) {
       kind = nextKind()
       focus = 'tree'
@@ -428,9 +438,14 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
       const note = !words ? '' : current.state === 'busy' ? 'Searching...' : nothing
       return draw(frame, list, list.y, [[note, 'muted']])
     }
+    const titleOf = (of: Kind) => {
+      const listed = current.results.filter((r) => r.kind === of).length
+      const total = current.totals[of] ?? listed
+      return total > listed ? `${titles[of]}, the first ${listed} of ${total}` : titles[of]
+    }
     const display: ({ title: string } | { result: Result; index: number })[] = []
     for (const [index, result] of current.results.entries()) {
-      if (!current.query.trim() ? index === 0 : current.results[index - 1]?.kind !== result.kind) display.push({ title: current.query.trim() ? titles[result.kind] : 'Recent' })
+      if (!current.query.trim() ? index === 0 : current.results[index - 1]?.kind !== result.kind) display.push({ title: current.query.trim() ? titleOf(result.kind) : 'Recent' })
       display.push({ result, index })
     }
     const at = display.findIndex((d) => 'index' in d && d.index === current.selected)
@@ -489,7 +504,7 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     keys,
     /** Resolves when nothing is being read, for tests. */
     idle: async () => {
-      while (timer || running.size) {
+      while (timers.page || timers.search || running.size) {
         await Promise.all(running)
         await new Promise((resolve) => setTimeout(resolve, 5))
       }
