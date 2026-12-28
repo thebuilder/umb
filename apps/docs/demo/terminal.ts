@@ -11,8 +11,8 @@ const help = `This runs umb and umb browse on a small sample site. Try:
 
   umb schema article
   umb get /articles/harbour-mornings
-  umb set /articles/harbour-mornings title="Harbour evenings" --publish
-  umb delivery /articles/harbour-mornings --pick name,properties.title
+  umb set /articles/harbour-mornings title="Evenings"
+  umb delivery /articles/harbour-mornings
   umb browse
 
 "umb help" lists every command, and "clear" empties the screen.`
@@ -186,7 +186,16 @@ function start(demo: HTMLElement) {
   ask()
 }
 
-for (const demo of document.querySelectorAll<HTMLElement>('[data-umb-demo]')) {
-  // The fonts decide how wide a column is.
-  document.fonts.ready.then(() => start(demo))
-}
+/** A terminal starts when it is about to be seen, because each one loads umb. */
+const near = new IntersectionObserver(
+  (entries) => {
+    for (const { isIntersecting, target } of entries) {
+      if (!isIntersecting) continue
+      near.unobserve(target)
+      // The fonts decide how wide a column is.
+      document.fonts.ready.then(() => start(target as HTMLElement))
+    }
+  },
+  { rootMargin: '300px' },
+)
+for (const demo of document.querySelectorAll('[data-umb-demo]')) near.observe(demo)

@@ -14,7 +14,7 @@ import { help } from './help.ts'
 import { login, setAccess } from './login.ts'
 import { print } from './output.ts'
 import { Model, type TypeKind, valueSchemas } from './schema.ts'
-import { bold, columns, red } from './style.ts'
+import { bold, columns, fit, red } from './style.ts'
 
 const flags = {
   site: { type: 'string', short: 's' },
@@ -129,7 +129,7 @@ async function run(argv: string[]) {
   const { values: o, positionals } = parse(argv)
   const [command, ...args] = positionals
   if (o.version) return console.log(JSON.parse(readFileSync(packageFile('package.json'), 'utf8')).version)
-  if (!command || command === 'help' || o.help) return console.log(help(command === 'help' ? args[0] : command))
+  if (!command || command === 'help' || o.help) return console.log(fit(help(command === 'help' ? args[0] : command)))
   const allowed = accepted[command]
   if (!allowed) throw new CliError(`Unknown command "${command}".${suggest(command)} Run "umb help" for the list.`)
   const wrong = (Object.keys(o) as Flag[]).find((f) => f !== 'site' && !allowed.includes(f))

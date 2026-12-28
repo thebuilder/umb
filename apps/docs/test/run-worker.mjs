@@ -1,6 +1,6 @@
 // Stands in for the page: runs one command in the built worker, answers its question and prints what it wrote.
 const send = process.send.bind(process)
-const { argv, answer } = JSON.parse(process.argv[2])
+const { argv, answer, columns } = JSON.parse(process.argv[2])
 let listener
 let output = ''
 const event = (data) => listener({ data })
@@ -19,4 +19,4 @@ globalThis.self = {
 const { Buffer } = globalThis
 await import(new URL('../public/demo/worker.js', import.meta.url))
 Object.setPrototypeOf(globalThis.Buffer, Buffer)
-event({ type: 'run', argv, files: {}, state: { entities: {}, delivery: {} }, columns: 100, rows: 30 })
+event({ type: 'run', argv, files: {}, state: { entities: {}, delivery: {} }, columns, rows: 30 })

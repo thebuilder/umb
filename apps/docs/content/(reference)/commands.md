@@ -14,7 +14,7 @@ This is what `umb help <command>` prints. Every command also takes `--site <name
 ```
 umb status
 
-The site, the API user and what it may do.
+The site and your access.
 ```
 
 ### schema
@@ -258,7 +258,7 @@ This stops mistakes. The API user's own permissions in Umbraco are the real limi
 ```
 umb logout
 
-Remove the saved credentials.
+Forget the API user.
 ```
 
 ### skill

@@ -1,37 +1,36 @@
-const overview = `umb - work with an Umbraco site from the command line
+// One short line each, so that all of it fits 50 columns. "umb help <command>" has the rest.
+const overview = `umb - work with an Umbraco site
 
-Look around
-  status                       the site, the API user and what it may do
-  schema [type[.property]]     the content model, one type, or one property's value format
-  find <text>                  search content, media and types by name
-  tree [id]                    the content tree
-  get <id or path>             one document, media item or element
-  browse                       all of that on one screen, for a person (a separate package)
+Read
+  status                 the site and your access
+  schema [type]          the content model
+  find <text>            search by name
+  tree [id]              the content tree
+  get <id or path>       one item
+  delivery [path]        what the frontend gets
+  browse                 look around on one screen
 
-Change content
-  set <id or path> alias=value ...
-  create <type> --parent <id> --name <name> alias=value ...
-  publish, unpublish, trash <id or path>
-  upload <file> [--parent <id>]
+Write
+  set <id> alias=value   change an item
+  create <type>          add an item
+  publish <id>           make the draft live
+  unpublish <id>         take it offline
+  trash <id>             move to the recycle bin
+  upload <file>          add a media item
+  edit <resource> <id>   change a type or template
 
-Everything else
-  edit <resource> <id> path=value ...   change a few fields of a data type, template, type ...
-  delivery [path or id]                 what the site's frontend gets
-  api [words or operation id]           find any operation the site has
-  call <operation id> name=value ...    call it
+Any other operation
+  api [words]            search what the site has
+  call <operation>       run one
 
-Set up (a person runs these)
-  login [address]              save an API user for a site
-  access <level>               read, write, delete or admin
-  logout                       remove the saved credentials
-  skill                        print the agent skill for this version
+Set up
+  login [address]        save an API user
+  logout                 forget the API user
+  access <level>         limit what agents may do
+  skill                  print the agent skill
 
-A write shows its plan first. In a terminal it then asks. Elsewhere it changes nothing until you add --yes.
-Every command that reads takes --json, and --pick a,b.c for a few fields.
-Use --site <name or address> for another site in umb.json.
-"umb help <command>" has the details.
-Exit codes: 1 Umbraco refused, 2 wrong usage, 3 sign-in, 4 network, 5 access level.
-Report a problem: https://github.com/thebuilder/umbraco-cli/issues`
+"umb help <command>" has the options.
+https://umbraco-cli.thebuilder.dk`
 
 const values = `Values
   title=Hello            text

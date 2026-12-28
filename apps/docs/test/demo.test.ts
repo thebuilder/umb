@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url'
 
 // Turbo builds the demo before it runs these.
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url))
-const run = async (argv: string[], answer = '') => {
-  const child = fork(path('run-worker.mjs'), [JSON.stringify({ argv, answer })], { stdio: 'ignore' })
+const run = async (argv: string[], answer = '', columns = 100) => {
+  const child = fork(path('run-worker.mjs'), [JSON.stringify({ argv, answer, columns })], { stdio: 'ignore' })
   const result = await Promise.race([once(child, 'message'), once(child, 'exit')])
   child.kill()
   return String(result[0])
@@ -25,4 +25,28 @@ test('the bundled umb reads the operations from the sample site', async () => {
 
 test('the bundled umb browse draws the content tree', async () => {
   assert.match(await run(['browse']), /Content[^]*Home/)
+})
+
+test('help fits a phone, with whole words and the descriptions in line', async () => {
+  for (const command of [[], ['set'], ['call'], ['access']]) {
+    const lines = (await run(['help', ...command], '', 50)).split('\n')
+    assert.deepEqual(lines.filter((line) => line.length > 50 && line.trim().includes(' ')), [])
+  }
+  const set = await run(['help', 'set'], '', 50)
+  assert.match(set, /\n {2}--plan <id> {2}with --yes: stop if the plan is no\n {15}longer the one with this id\n/)
+  assert.match(set, /\n {2}count:=3\n {6}JSON\n/)
+  // The lines of a paragraph are filled again.
+  assert.match(await run(['help', 'access'], '', 50), /Each\nlevel includes the ones before it\. Local sites\nstart with delete, others with read\./)
+})
+
+test('a list fits a phone without a word cut in half', async () => {
+  const lines = (await run(['schema', 'article'], '', 50)).replace(/\x1b\[\d+m/g, '').split('\n')
+  assert.deepEqual(lines.filter((line) => line.length > 50), [])
+})
+
+test('JSON in a terminal has a colour for each kind of value', async () => {
+  const json = await run(['delivery', '/articles/harbour-mornings'])
+  assert.ok(json.includes('\x1b[34m"contentType"\x1b[39m: \x1b[32m"article"\x1b[39m'))
+  assert.match(json, /\x1b\[35m(null|true|false)\x1b\[39m/)
+  assert.doesNotThrow(() => JSON.parse(json.replace(/\x1b\[\d+m/g, '')))
 })

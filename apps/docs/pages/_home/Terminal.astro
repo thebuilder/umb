@@ -1,28 +1,27 @@
 ---
 import "@xterm/xterm/css/xterm.css";
-import { first } from "../../demo/first.ts";
 import { theme } from "../../demo/theme.ts";
 
 interface Props {
+  /** The commands it runs by itself. */
+  start: string[];
   /** The first screen as HTML, shown until the script has started the real one. */
   screen: string;
+  /** Buttons above the terminal that run a command. */
+  examples?: { label: string; command: string }[];
+  /** A button that runs the start again, for when the reader has quit it. */
+  again?: string;
 }
 
-const { screen } = Astro.props;
-const examples = [
-  { label: "Browse the site", command: "umb browse" },
-  { label: "Change a title", command: first.at(-1) },
-  { label: "Search", command: "umb find harbour" },
-  { label: "Page tree", command: "umb tree" },
-  { label: "Content model", command: "umb schema article" },
-  { label: "What the frontend gets", command: "umb delivery /articles/harbour-mornings --fields 'properties[title,summary]'" },
-];
+const { start, screen, examples = [], again } = Astro.props;
 ---
 
-<figure class="shell demo reveal" style="--i: 6" data-umb-demo data-start={JSON.stringify(first)} data-mode="busy">
-  <div class="demo__examples" role="group" aria-label="Examples to run">
-    {examples.map(({ label, command }) => <button type="button" data-run={command} disabled>{label}</button>)}
-  </div>
+<figure class="demo reveal" style="--i: 6" data-umb-demo data-start={JSON.stringify(start)} data-mode="busy">
+  {examples.length > 0 && (
+    <div class="demo__examples" role="group" aria-label="Examples to run">
+      {examples.map(({ label, command }) => <button type="button" data-run={command} disabled>{label}</button>)}
+    </div>
+  )}
   <div class="demo__frame" style={`background:${theme.background};color:${theme.foreground}`}>
     <div class="demo__screen" data-screen><pre set:html={screen} /></div>
     <div class="demo__keys" data-for="browse" role="group" aria-label="Keys">
@@ -38,8 +37,13 @@ const examples = [
       <button type="button" data-key={"y\r"}>Yes</button>
       <button type="button" data-key={"n\r"}>No</button>
     </div>
+    {again && (
+      <div class="demo__keys" data-for="prompt">
+        <button type="button" data-run={start.at(-1)} disabled>{again}</button>
+      </div>
+    )}
   </div>
-  <figcaption>These are the real commands on a small sample site. Type your own, or start with <code>help</code>. Changes last until you reload.</figcaption>
+  <figcaption><slot /></figcaption>
 </figure>
 
 <script is:inline type="module" src="/demo/terminal.js"></script>

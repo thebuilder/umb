@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { fstatSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { json } from './style.ts'
 import { pick } from './values.ts'
 
 /** Agents' shells cut output at around 30,000 characters, usually without saying what is missing. */
@@ -44,7 +45,7 @@ function page(text: string) {
 export function print(data: unknown, options: OutputOptions = {}, text?: () => string) {
   const asText = text && !options.json && !options.pick
   const value = options.pick ? pick(data, options.pick.split(',').map((p) => p.trim())) : data
-  const output = asText ? text() : typeof value === 'string' ? value : JSON.stringify(value, null, process.stdout.isTTY ? 2 : undefined)
+  const output = asText ? text() : typeof value === 'string' ? value : json(JSON.stringify(value, null, process.stdout.isTTY ? 2 : undefined) ?? '')
   if (!output) return
   if (process.stdout.isTTY && !options.all) return page(output)
   if (output.length <= limit || options.all || isFile()) return console.log(output)

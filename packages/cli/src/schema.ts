@@ -131,7 +131,7 @@ export class Model {
       ].filter(Boolean)
       return [`  ${alias}`, editor.replace(/^Umbraco\./, ''), notes.join('; ')]
     })
-    return [`${bold(alias)}  ${name}  ${dim(id)}`, ...(facts.length ? [`  ${dim(facts.join('; '))}`] : []), ...columns(rows)].join('\n')
+    return [...columns([[bold(alias), name, dim(id)]]), ...(facts.length ? columns([['', dim(facts.join('; '))]]) : []), ...columns(rows)].join('\n')
   }
 }
 

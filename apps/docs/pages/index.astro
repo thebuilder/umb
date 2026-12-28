@@ -9,6 +9,7 @@ import HeroParticles from "@thebuilder/umbraco-docs/components/HeroParticles";
 
 import "./_home/home.css";
 
+import { first } from "../demo/first.ts";
 import transcripts from "../.generated/transcripts.json";
 import { cliPackage } from "../umbraco-package";
 import Terminal from "./_home/Terminal.astro";
@@ -16,6 +17,15 @@ import Terminal from "./_home/Terminal.astro";
 const ecosystemPackages = await loadUmbracoPackages();
 const { config } = data;
 const { github, npm } = cliPackage.links;
+
+const examples = [
+  { label: "Edit a title", command: first.at(-1) },
+  { label: "Search", command: "umb find harbour" },
+  { label: "Page tree", command: "umb tree" },
+  { label: "Content type", command: "umb schema article" },
+  { label: "Delivery API", command: "umb delivery /articles/harbour-mornings --fields 'properties[title,summary]'" },
+  { label: "Operations", command: "umb api redirect" },
+];
 
 const anything = `umb api redirect
 umb call GetRedirectManagement take=5
@@ -54,8 +64,24 @@ npx skills add thebuilder/umbraco-cli`;
         <a class="button button--secondary" href={github} rel="noopener">View on GitHub</a>
       </Fragment>
       <InstallCommand slot="install" command="npm install --global @thebuilder/umbraco-cli" />
-      <Terminal screen={transcripts.screen} />
+      <div class="shell">
+        <Terminal start={first} screen={transcripts.screen} examples={examples}>
+          These are the real commands on a small sample site. Type your own, or start with <code>help</code>. Changes last until you reload.
+        </Terminal>
+      </div>
     </LandingHero>
+
+    <section class="shell row row--wide" aria-labelledby="browse-title">
+      <div class="row__copy reveal">
+        <span class="rule" aria-hidden="true"></span>
+        <h2 id="browse-title">Look around on one screen</h2>
+        <p><code>umb browse</code> shows the content tree, pages and media, with search. It changes nothing.</p>
+        <a class="text-link" href="/browse">Install umb browse <span aria-hidden="true">→</span></a>
+      </div>
+      <Terminal start={["umb browse"]} screen="$ umb browse" again="Open umb browse again">
+        The arrows move, <kbd>s</kbd> searches and <kbd>q</kbd> quits.
+      </Terminal>
+    </section>
 
     <section class="shell row" aria-labelledby="plan-title">
       <div class="row__copy reveal">

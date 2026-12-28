@@ -184,3 +184,9 @@ test('a mistyped command suggests the real one', async () => {
   assert.match((await umb(['stauts'])).err, /Did you mean "status"/)
   assert.doesNotMatch(result.err, /Did you mean/)
 })
+
+test('JSON that is not for a terminal has no colours, whatever the environment asks for', async () => {
+  const result = await umb(['tree', '--json'], { FORCE_COLOR: '1' })
+  assert.equal(result.code, 0, result.err)
+  assert.match(JSON.stringify(JSON.parse(result.out)), /"Home"/)
+})
