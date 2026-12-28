@@ -463,13 +463,16 @@ export function renderTree(root: { items: Branch[]; more?: number }): string {
   return columns(rows).join('\n')
 }
 
+/** Where an editor opens the item. */
+export const editorUrl = (client: Client, kind: Kind, id: string) =>
+  `${client.site.origin}/umbraco/section/${{ document: 'content', media: 'media', element: 'library' }[kind]}/workspace/${kind}/edit/${id}`
+
 /** An item for a person. Long values are cut to the terminal. */
 export function renderItem(client: Client, item: Awaited<ReturnType<typeof summarize>>): string {
   const byCulture = <T>(value: T | Record<string, T>): [string, T][] => (value && typeof value === 'object' ? Object.entries(value as Record<string, T>) : [['', value as T]])
   const states = item.state === undefined ? [] : byCulture<string>(item.state as string)
   const names = byCulture<string>(item.name as string)
   const width = process.stdout.columns ?? 100
-  const section = { document: 'content', media: 'media', element: 'library' }[item.kind]
   const aliases = Object.keys(item.values)
   const indent = Math.max(0, ...aliases.map((a) => a.length)) + 2
   let cut = false
@@ -485,7 +488,7 @@ export function renderItem(client: Client, item: Awaited<ReturnType<typeof summa
     ...names.map(([culture, name], i) => [bold(name), culture && dim(culture.slice(1)), states[i] && state(states[i][1])].filter(Boolean).join('  ')),
     dim(`${item.type}  ${item.id}${item.isTrashed ? '  in the recycle bin' : ''}`),
     ...item.urls.map((u) => (URL.canParse(u) ? u : client.site.origin + u)),
-    `${client.site.origin}/umbraco/section/${section}/workspace/${item.kind}/edit/${item.id}`,
+    editorUrl(client, item.kind, item.id),
     '',
     ...columns(Object.entries(item.values).map(([alias, value]) => [alias, show(value)])),
     ...(cut ? ['', dim('Some values are cut. See everything with --json.')] : []),

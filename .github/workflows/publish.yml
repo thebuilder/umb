@@ -1,0 +1,29 @@
+name: Publish
+# Publishes every package version that npm does not have yet, and tags it. Run it by hand after the versions
+# are merged. npm trusts this workflow (OIDC), so there is no token. See Release in the README.
+on:
+  workflow_dispatch:
+permissions:
+  contents: write # push the release tags
+  id-token: write # trusted publishing
+concurrency:
+  group: publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+      - run: pnpm publish --recursive --access public
+      - run: |
+          pnpm changeset tag
+          git push --tags

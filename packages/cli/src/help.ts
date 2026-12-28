@@ -6,6 +6,7 @@ Look around
   find <text>                  search content, media and types by name
   tree [id]                    the content tree
   get <id or path>             one document, media item or element
+  browse                       all of that on one screen, for a person (a separate package)
 
 Change content
   set <id or path> alias=value ...
@@ -23,7 +24,7 @@ Set up (a person runs these)
   login [address]              save an API user for a site
   access <level>               read, write, delete or admin
   logout                       remove the saved credentials
-  skill [directory]            print the agent skill, or write it into a skills directory
+  skill                        print the agent skill for this version
 
 A write shows its plan first. In a terminal it then asks. Elsewhere it changes nothing until you add --yes.
 Every command that reads takes --json, and --pick a,b.c for a few fields.
@@ -149,10 +150,15 @@ Calls any operation. Path, query and header parameters go by name. Repeat a name
   umb call GetRedirectManagement take=5
 ${writes}
 ${output}`,
-  skill: `umb skill [skills directory]
+  browse: `umb browse [--site live]
 
-Prints the agent skill for this version, or writes it to <directory>/umbraco-cli/SKILL.md.
-For example: umb skill .claude/skills`,
+Browse the content tree, pages and media in the terminal. It changes nothing. It needs Node.js 24 and a
+package of its own: npm install --global @thebuilder/umbraco-browse`,
+  skill: `umb skill
+
+Prints the agent skill for this version. To install it for your agent:
+
+  npx skills add thebuilder/umbraco-cli`,
 }
 
 export const help = (command?: string) => (command && commands[command]) || overview

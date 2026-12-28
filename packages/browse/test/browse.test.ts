@@ -1,0 +1,315 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import http from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, beforeEach, test } from 'node:test'
+import { Client, loadCatalog } from '@thebuilder/umbraco-cli'
+import { createTestApp } from 'tui'
+import { createBrowser } from '../src/app.ts'
+import { Site } from '../src/site.ts'
+
+// A stand-in for a small site. Home has About (two languages), News (150 stories) and Contact.
+const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`
+const [home, about, news, contact, photo] = [1, 2, 3, 4, 5].map(id) as [string, string, string, string, string]
+const one = (name: string, state = 'Published') => [{ name, culture: null, segment: null, state }]
+const documents: Record<string, { parent?: string; variants: any[]; values: any[] }> = {
+  [home]: {
+    variants: one('Home', 'PublishedPendingChanges'),
+    values: [
+      { alias: 'link', editorAlias: 'Umbraco.ContentPicker', value: id(249) },
+      { alias: 'hero', editorAlias: 'Umbraco.MediaPicker3', value: [{ key: 'x', mediaKey: photo, mediaTypeAlias: 'Image' }] },
+      { alias: 'gone', editorAlias: 'Umbraco.ContentPicker', value: id(999) },
+      { alias: 'text', editorAlias: 'Umbraco.RichText', value: { markup: `<p>Fish &amp; chips</p><ul><li>One</li></ul><p><a href="/{localLink:${contact}}" type="document">Write</a></p>`, blocks: { layout: {}, contentData: [] } } },
+      {
+        alias: 'blocks',
+        editorAlias: 'Umbraco.BlockList',
+        // The layout has the second block first.
+        value: { layout: { 'Umbraco.BlockList': [{ contentKey: 'b' }, { contentKey: 'a' }] }, contentData: [{ key: 'a', contentTypeKey: id(20), values: [{ alias: 'heading', value: 'Alpha' }] }, { key: 'b', contentTypeKey: id(20), values: [{ alias: 'heading', value: 'Beta' }] }] },
+      },
+      { alias: 'evil', editorAlias: 'Umbraco.TextBox', value: 'a\u001b[2Jb' },
+    ],
+  },
+  [about]: {
+    parent: home,
+    variants: [{ name: 'About', culture: 'en-US', segment: null, state: 'Published' }, { name: 'Om os', culture: 'da-DK', segment: null, state: 'Draft' }],
+    values: [{ alias: 'title', culture: 'en-US', value: 'About us' }, { alias: 'title', culture: 'da-DK', value: 'Hvem vi er' }],
+  },
+  [news]: { parent: home, variants: one('News'), values: [] },
+  [contact]: { parent: home, variants: one('Contact'), values: [{ alias: 'title', value: 'Write to us' }] },
+}
+for (let n = 100; n < 250; n++) documents[id(n)] = { parent: news, variants: one(`Story ${n}`), values: [{ alias: 'title', value: `Title ${n}` }] }
+
+let server: http.Server
+let origin: string
+let requests: string[] = []
+let broken = ''
+
+const treeItem = (key: string) => ({ id: key, variants: documents[key]!.variants, hasChildren: Object.values(documents).some((d) => d.parent === key) })
+
+function answer(url: URL): [number, unknown] {
+  const path = url.pathname.replace('/umbraco/management/api/v1/', '')
+  const ids = url.searchParams.getAll('id')
+  if (path === 'security/back-office/token') return [200, { access_token: 't', expires_in: 300 }]
+  if (path === 'server/information') return [200, { version: '18.4.0' }]
+  if (path === broken) return [403, { title: 'Forbidden' }]
+  if (path === 'tree/document/root' || path === 'tree/document/children') {
+    const all = Object.keys(documents).filter((k) => documents[k]!.parent === (url.searchParams.get('parentId') ?? undefined))
+    const skip = Number(url.searchParams.get('skip'))
+    return [200, { total: all.length, items: all.slice(skip, skip + Number(url.searchParams.get('take'))).map(treeItem) }]
+  }
+  if (path === 'tree/document/ancestors') {
+    const line: string[] = []
+    for (let k: string | undefined = url.searchParams.get('descendantId')!; k; k = documents[k]!.parent) line.unshift(k)
+    return [200, line.map(treeItem)]
+  }
+  if (path === 'tree/media/root') return [200, { total: 1, items: [{ id: photo, variants: one('Harbour photo'), hasChildren: false }] }]
+  if (path === 'tree/media/ancestors') return [200, []]
+  if (path === `media/${photo}`) return [200, { id: photo, mediaType: { id: id(21) }, variants: one('Harbour photo'), values: [{ alias: 'umbracoFile', value: { src: '/media/x/harbour.jpg' } }] }]
+  if (path.endsWith('/urls')) return [200, [{ id: ids[0], urlInfos: [{ culture: null, url: `/url-of-${ids[0]!.slice(-1)}/` }] }]]
+  if (path === 'item/document') return [200, ids.filter((k) => documents[k]).map((k) => ({ id: k, variants: documents[k]!.variants }))]
+  if (path === 'item/media') return [200, [{ id: photo, variants: one('Harbour photo') }]]
+  if (path === 'item/document/ancestors') {
+    const above = (k: string): string[] => (documents[k]?.parent ? [...above(documents[k].parent), documents[k].parent] : [])
+    return [200, ids.map((k) => ({ id: k, ancestors: above(k).map((a) => ({ id: a, variants: documents[a]!.variants })) }))]
+  }
+  if (path === 'item/media/ancestors') return [200, ids.map((k) => ({ id: k, ancestors: [] }))]
+  if (url.pathname === '/umbraco/delivery/api/v2/content/item/about-us') return [200, { id: about }]
+  if (path === 'item/document-type') return [200, [{ id: id(20), name: 'Teaser' }]]
+  if (path === 'item/media-type') return [200, [{ id: id(21), name: 'Image' }]]
+  if (path === 'item/document/search') return [200, { total: 1, items: [{ id: id(249), variants: one('Story 249') }] }]
+  if (path === 'item/media/search') return [200, { total: 1, items: [{ id: photo, variants: one('Harbour photo') }] }]
+  if (path === 'item/element/search') return [200, { total: 0, items: [] }]
+  const document = documents[path.replace('document/', '')]
+  if (document) return [200, { id: path.replace('document/', ''), documentType: { id: id(20) }, isTrashed: false, variants: document.variants, values: document.values.map((v) => ({ culture: null, segment: null, ...v })) }]
+  return [404, { title: 'Not found' }]
+}
+
+before(async () => {
+  process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), 'umb-browse-'))
+  server = http.createServer((request, response) => {
+    const url = new URL(request.url!, 'http://site')
+    requests.push(`${request.method} ${url.pathname}${url.search}`)
+    const [status, data] = answer(url)
+    response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data))
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+})
+after(() => server.close())
+beforeEach(() => {
+  requests = []
+  broken = ''
+})
+
+async function open(size: { columns?: number; rows?: number } = {}) {
+  const client = new Client({ name: 'test', origin, access: 'read', credentials: { clientId: 'x', clientSecret: 'y' } }, { quiet: true })
+  const opened: string[] = []
+  const browser = createBrowser(new Site(client, await loadCatalog(client)), { title: 'test', open: async (url) => opened.push(url) > 0, copy: () => false, exit: () => opened.push('exit'), redraw: () => app.frame.redraw() })
+  const app = createTestApp({ ...browser, columns: 100, rows: 40, ...size })
+  const settle = async () => {
+    await browser.idle()
+    app.settle()
+  }
+  const screen = () => app.screen().join('\n')
+  await settle()
+  return {
+    screen,
+    opened,
+    /** Presses keys one at a time and waits for what each one reads. */
+    press: async (...keys: string[]) => {
+      for (const key of keys) {
+        app.press(key)
+        await settle()
+      }
+      return screen()
+    },
+    /** Types and presses without waiting for the site. */
+    quickly: async (text: string, key: string) => {
+      app.type(text)
+      app.press(key)
+      await settle()
+      return screen()
+    },
+    hold: async (key: string, times: number) => {
+      for (let i = 0; i < times; i++) app.press(key)
+      await settle()
+    },
+    type: async (text: string) => {
+      app.type(text)
+      await settle()
+      return screen()
+    },
+    paste: async (text: string) => {
+      app.input(`\u001b[200~${text}\u001b[201~`)
+      await settle()
+      return screen()
+    },
+    copied: () => app.copied(),
+    /** The text of the row that is marked, in either pane. */
+    marked: () => {
+      const { columns, rows } = { columns: 100, rows: 40, ...size }
+      return Array.from({ length: rows }, (_, y) => Array.from({ length: columns }, (_, x) => app.cell(x, y)).filter((c) => c.inverse).map((c) => c.text).join('').trim()).filter(Boolean).join('|')
+    },
+  }
+}
+
+test('opens the first root and shows its page', async () => {
+  const screen = (await open()).screen()
+  assert.match(screen, /▾ Home +◐/)
+  assert.match(screen, /▸ News +●/)
+  assert.match(screen, /◐ Published, with unpublished changes/)
+  assert.match(screen, /Teaser {2}\/url-of-1\//)
+})
+
+test('shows what pickers point at by name, and says when it is gone', async () => {
+  const screen = (await open()).screen()
+  assert.match(screen, /link +→ Story 249/)
+  assert.match(screen, /hero +▣ Harbour photo/)
+  assert.match(screen, new RegExp(`gone +→ ${id(999)} \\(not found\\)`))
+})
+
+test('shows rich text as text with its links, and blocks in layout order', async () => {
+  const screen = (await open()).screen()
+  assert.match(screen, /text +Fish & chips/)
+  assert.match(screen, /• One/)
+  assert.match(screen, /→ Contact/)
+  assert.ok(screen.indexOf('heading  Beta') > 0)
+  assert.ok(screen.indexOf('heading  Beta') < screen.indexOf('heading  Alpha'))
+})
+
+test('content cannot send control codes to the terminal', async () => {
+  assert.match((await open()).screen(), /evil +a\[2Jb/)
+})
+
+test('follows a link, opens the tree down to it past the first hundred, and goes back', async () => {
+  const app = await open()
+  // The page has five lines before its first value, which is the link.
+  await app.press('right', 'down', 'down', 'down', 'down', 'down')
+  assert.match(app.marked(), /link +→ Story 249/)
+  assert.match(await app.press('enter'), /title +Title 249/)
+  await app.press('left')
+  assert.match(app.marked(), /Story 249/)
+  await app.press('left')
+  assert.match(app.marked(), /▾ News/)
+  assert.match(await app.press('backspace'), /Fish & chips/)
+})
+
+test('a long list loads the rest on request', async () => {
+  const app = await open()
+  await app.press('down', 'down', 'right', 'end')
+  assert.doesNotMatch(app.screen(), /Story 249/)
+  await app.press('up')
+  assert.match(app.marked(), /50 more/)
+  await app.press('enter', 'end')
+  assert.match(app.screen(), /Story 249/)
+  assert.doesNotMatch(app.screen(), /more/)
+})
+
+test('searches content and media, and goes to a result in another tree', async () => {
+  const app = await open()
+  await app.press('s')
+  const found = await app.type('q harbour')
+  assert.match(found, /› q harbour/)
+  assert.match(found, /Content[^]*Story 249[^]*Media[^]*Harbour photo/)
+  assert.ok(requests.some((r) => r.includes('/item/document/search?query=q+harbour')))
+  const screen = await app.press('down', 'enter')
+  assert.match(screen, /umbracoFile +\/media\/x\/harbour\.jpg/)
+  assert.match(screen, /╭ Media/)
+})
+
+test('a result says where it is and whether it is published', async () => {
+  const app = await open()
+  await app.press('s')
+  await app.type('story')
+  assert.match(app.marked(), /^Story 249 {2}Home \/ News +●$/)
+})
+
+test('slash and ctrl+k open search too', async () => {
+  for (const key of ['/', 'ctrl+k']) assert.match(await (await open()).press(key), /A name, an address or an id/)
+})
+
+test('a pasted address, backoffice link or id goes straight to the page', async () => {
+  for (const text of [`https://live.example.com/about-us/?x=1`, `https://live.example.com/umbraco/section/content/workspace/document/edit/${about}/invariant`, about]) {
+    const inSearch = await open()
+    await inSearch.press('s')
+    assert.match(await inSearch.paste(text), /title +About us/, text)
+    assert.match(await (await open()).paste(text), /title +About us/, `${text}, without opening search`)
+  }
+})
+
+test('an address with nothing published says so, and pasted words only search', async () => {
+  const app = await open()
+  await app.press('s')
+  assert.match(await app.paste('/nowhere/'), /Nothing there\. An address only finds what is published/)
+  const other = await open()
+  await other.press('s')
+  assert.match(await other.paste('harbour'), /Search[^]*Harbour photo/)
+})
+
+test('search starts with the pages opened last, not those passed in the tree', async () => {
+  const app = await open()
+  // Opens About, passes News, and opens Contact.
+  await app.press('down', 'enter', 'left', 'down', 'down', 'enter')
+  const recent = await app.press('s')
+  assert.match(recent, /Recent/)
+  assert.match(app.marked(), /^About {2}Home/)
+  assert.doesNotMatch(recent.split('Recent')[1]!, /Contact {2}Home|News {2}Home/)
+  assert.match(await app.press('enter'), /title +About us/)
+})
+
+test('enter before the results are there goes to the first one', async () => {
+  const app = await open()
+  await app.press('s')
+  assert.match(await app.quickly('story', 'enter'), /title +Title 249/)
+})
+
+test('copies the id of the page', async () => {
+  const app = await open()
+  assert.match(await app.press('down', 'c'), new RegExp(`Copied ${about}`))
+  assert.deepEqual(app.copied(), [about])
+})
+
+test('switches language in the tree and on the page', async () => {
+  const app = await open()
+  assert.match(await app.press('down'), /title +About us/)
+  const danish = await app.press('l')
+  assert.match(danish, /Om os +○/)
+  assert.match(danish, /title +Hvem vi er/)
+  assert.doesNotMatch(danish, /About us/)
+})
+
+test('holding an arrow does not read every page it passes', async () => {
+  const app = await open()
+  requests = []
+  await app.hold('down', 3)
+  assert.match(app.screen(), /Write to us/)
+  assert.deepEqual(requests.filter((r) => r.includes('/v1/document/')).map((r) => r.split('/v1/')[1]).toSorted(), [`document/${contact}`, `document/urls?id=${contact}`])
+})
+
+test('opens the backoffice at the page, and quits', async () => {
+  const app = await open()
+  await app.press('o', 'q')
+  assert.deepEqual(app.opened, [`${origin}/umbraco/section/content/workspace/document/edit/${home}`, 'exit'])
+})
+
+test('a page the API user may not read says so, and the tree still works', async () => {
+  broken = `document/${about}`
+  const app = await open()
+  assert.match(await app.press('down'), /returned 403/)
+  assert.match(await app.press('down', 'down'), /Write to us/)
+})
+
+test('a small terminal shows one pane at a time', async () => {
+  const app = await open({ columns: 50, rows: 20 })
+  assert.match(app.screen(), /▾ Home/)
+  assert.doesNotMatch(app.screen(), /Fish/)
+  assert.match(await app.press('enter'), /Fish & chips/)
+  assert.doesNotMatch(app.screen(), /▾ Home/)
+})
+
+test('never sends anything but reads', async () => {
+  const app = await open()
+  await app.press('down', 'enter', 'r', 'm', 'm', 'l', 'o', '?', 'x', 'left')
+  assert.deepEqual(requests.filter((r) => !r.startsWith('GET ') && !r.endsWith('/security/back-office/token')), [])
+})

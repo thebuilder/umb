@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { cpSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { parseAccess } from './access.ts'
@@ -62,6 +62,7 @@ const accepted: Record<string, Flag[]> = {
   access: [],
   status: [...output, 'refresh'],
   skill: [],
+  browse: [],
   api: [...output, 'response', 'take', 'refresh'],
   call: [...write, ...output, 'body', 'refresh'],
   schema: [...output, 'media'],
@@ -110,6 +111,20 @@ function suggest(command: string): string {
 
 const packageFile = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url))
 
+/** The browser is a package of its own, so an agent's install stays small. */
+function browse(site: string | undefined) {
+  let path = ''
+  try {
+    path = fileURLToPath(new URL('dist/main.js', import.meta.resolve('@thebuilder/umbraco-browse/package.json')))
+  } catch {
+    // Not installed.
+  }
+  if (!existsSync(path)) {
+    throw new CliError(`"umb browse" is a separate package, for a person at a terminal. Start it with "npx @thebuilder/umbraco-browse${site ? ` --site ${site}` : ''}", or install it next to umb: npm install --global @thebuilder/umbraco-browse`)
+  }
+  process.exitCode = spawnSync(process.execPath, [path, ...(site ? ['--site', site] : [])], { stdio: 'inherit' }).status ?? 1
+}
+
 async function run(argv: string[]) {
   const { values: o, positionals } = parse(argv)
   const [command, ...args] = positionals
@@ -121,11 +136,8 @@ async function run(argv: string[]) {
   if (wrong) throw new CliError(`"umb ${command}" does not take --${wrong}.\n\n${help(command)}`)
 
   if (command === 'login') return login(args[0], o.name)
-  if (command === 'skill') {
-    if (!args[0]) return console.log(readFileSync(packageFile('skill/SKILL.md'), 'utf8'))
-    cpSync(packageFile('skill'), join(args[0], 'umbraco-cli'), { recursive: true })
-    return console.log(`Wrote ${join(args[0], 'umbraco-cli', 'SKILL.md')}`)
-  }
+  if (command === 'skill') return console.log(readFileSync(packageFile('skills/umbraco-cli/SKILL.md'), 'utf8'))
+  if (command === 'browse') return browse(o.site)
 
   const site = resolveSite(o.site)
   if (command === 'logout') {
