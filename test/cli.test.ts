@@ -58,7 +58,7 @@ beforeEach(() => {
 function umb(args: string[], env: Record<string, string> = {}): Promise<{ code: number; out: string; err: string }> {
   const child = spawn(process.execPath, [join(import.meta.dirname, '../src/cli.ts'), ...args], {
     cwd: home,
-    env: { PATH: process.env.PATH, HOME: home, TMPDIR: home, UMBRACO_BASE_URL: origin, UMBRACO_CLIENT_ID: 'umbraco-back-office-x', UMBRACO_CLIENT_SECRET: 'very-secret', ...env },
+    env: { PATH: process.env.PATH, HOME: home, TMPDIR: home, XDG_CACHE_HOME: join(home, 'cache'), XDG_CONFIG_HOME: join(home, 'config'), UMBRACO_BASE_URL: origin, UMBRACO_CLIENT_ID: 'umbraco-back-office-x', UMBRACO_CLIENT_SECRET: 'very-secret', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let out = ''
@@ -144,7 +144,7 @@ test('plain http is refused for a remote site', async () => {
 
 test('cached files are private and hold no secret', async () => {
   await umb(['get', id])
-  const cache = join(home, '.cache/umb')
+  const cache = join(home, 'cache/umb')
   for (const name of readdirSync(cache)) {
     if (process.platform !== 'win32') assert.equal(statSync(join(cache, name)).mode & 0o077, 0, name)
     assert.ok(!readFileSync(join(cache, name)).includes('very-secret'), name)
