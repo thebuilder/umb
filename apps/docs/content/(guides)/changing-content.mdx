@@ -14,16 +14,18 @@ umb set /articles/first title="New title" summary=@summary.txt
 umb set /articles/first title="New title" --publish
 ```
 
-Only the values you name change. The first argument is an id, a path on the site, or an address copied from the backoffice.
+Only the values you name change. The first argument is an id, an address copied from the backoffice, or the path of a published page. Paths need the Delivery API.
 
 | Write | For |
 | --- | --- |
 | `title=Hello` | Text |
 | `title@da-DK=Hej` | Text in one culture |
 | `count:=3` | JSON |
-| `body=@file.html` | The content of a file, or `-` for stdin |
+| `body=@file.html` | The content of a file, or `@-` for stdin. Rich text takes the HTML. |
+| `image=<media id>` | A media or content picker, with a comma between several ids |
+| `sections:=@file.json` | JSON from a file |
 
-`umb schema article.image` shows the format a property's value takes.
+`umb schema article.image` shows the format a property's value takes. A value that does not fit, or that picks something that does not exist, is refused. After saving, `umb` reads the item back and stops before publishing if Umbraco left a value out.
 
 ## Inside a block
 
@@ -33,16 +35,20 @@ Address a block by its key, and leave the rest of the list alone:
 umb set /blocks 'sections.contentData[key=<key>].values[alias=heading].value=Hello'
 ```
 
+## Publish
+
+Publishing takes the whole draft of a page. The plan for `umb publish`, and for `umb set --publish`, shows any earlier draft changes that go live with it.
+
 ## Pages and media
 
 ```sh
 umb create article --parent /articles/ --name "Second" title="Second"
 umb upload photo.jpg --parent <folder id>
-umb publish /articles/second
-umb trash /articles/second
+umb publish <id>                    # create prints the id
+umb trash /articles/first
 ```
 
-The plan for `trash` and `unpublish` names the items that refer to the page.
+The plan for `trash` and `unpublish` names the items that refer to the page and the pages below it, which go too. After `trash`, `umb` prints the command that puts the page back.
 
 ## Types and templates
 

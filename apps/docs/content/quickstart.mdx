@@ -5,6 +5,8 @@ seo:
   image: /og/quickstart.png
 ---
 
+You need Node.js 22.21 or later, and Umbraco 17, 18 or 19.
+
 <Steps>
 <Step title="Create an API user">
 
@@ -20,7 +22,7 @@ npm install --global @thebuilder/umbraco-cli
 umb login https://localhost:44300
 ```
 
-It asks for the client id and secret. They are saved for your user, outside the project. The address goes in `umb.json`, which you can commit.
+It asks for the client id and secret, a Delivery API key (optional, for previews and private sites), how far agents may go, and a name for the site. The secrets are saved for your user, outside the project. The name and address go in `umb.json`, which you can commit.
 
 </Step>
 <Step title="Check it">

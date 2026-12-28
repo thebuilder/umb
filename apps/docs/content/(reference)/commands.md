@@ -12,9 +12,13 @@ This is what `umb help <command>` prints. Every command also takes `--site <name
 ### status
 
 ```
-umb status
+umb status [--site <name>] [--refresh]
 
-The site and your access.
+The site, its version, the API user, your access level and whether the Delivery API is on. --refresh reads
+the site's API documents again.
+  --json         JSON, also in a terminal
+  --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
+  --all          print a long result instead of saving it to a file
 ```
 
 ### schema
@@ -24,7 +28,7 @@ umb schema [type ...] [--media]
 umb schema <type>.<property>
 
 Without arguments: every type with its properties, editors, allowed blocks and allowed children.
-With type.property: the JSON Schema for the value and the data type's settings.
+With type.property: the JSON Schema for the value, the data type's settings, and a shorter way to set it.
   --json         JSON, also in a terminal
   --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
   --all          print a long result instead of saving it to a file
@@ -33,7 +37,8 @@ With type.property: the JSON Schema for the value and the data type's settings.
 ### find
 
 ```
-umb find <text> [--kind document|media|element|document-type|media-type|data-type|member|template|dictionary] [--take 10]
+umb find <text> [--kind document|media|element|document-type|media-type|data-type|member|template]
+               [--take 10]
 
   umb find harbour --kind media
   --json         JSON, also in a terminal
@@ -44,9 +49,9 @@ umb find <text> [--kind document|media|element|document-type|media-type|data-typ
 ### tree
 
 ```
-umb tree [id] [--media | --kind <resource>] [--depth 2] [--take 50]
+umb tree [id or path] [--media | --kind <resource>] [--depth 2] [--take 50]
 
---kind takes any resource with a tree, such as document-type, data-type or template.
+--kind takes any resource with a tree, such as document-type, data-type, template or dictionary.
 
   umb tree --depth 3
   umb tree --kind document-type
@@ -87,7 +92,8 @@ package of its own: npm install --global @thebuilder/umbraco-browse
 ```
 umb set <id or path> alias=value ... [--culture da-DK] [--name "New name"] [--publish]
 
-Changes these values and leaves the rest as they are.
+Changes these values and leaves the rest as they are. A path finds a published page, through the Delivery
+API. Use the id for a draft.
 
   umb set /articles/first title="New title" --publish
 
@@ -95,13 +101,15 @@ Values
   title=Hello            text
   title@da-DK=Hej        text for one culture, on a property that varies by culture
   count:=3               JSON
-  body=@file.html        the content of a file (or - for stdin)
+  body=@file.html        the content of a file, or of stdin with @-. HTML for rich text
+  image=<media id>       a media or content picker takes ids, with a comma between several
+  tags:=@tags.json       JSON from a file
   grid.contentData[key=<id>].values[alias=heading].value=Hello    one place inside a value
 
   --yes          do it without asking
   --plan <id>    with --yes: stop if the plan is no longer the one with this id
   --no-input     never ask, only show the plan
-  --publish      publish the changed cultures afterwards
+  --publish      publish the changed cultures afterwards, with any earlier draft changes in them
 ```
 
 ### create
@@ -111,11 +119,15 @@ umb create <type alias> --parent <id, path or root> --name <name> alias=value ..
 
   umb create article --parent /articles/ --name "Second" title="Second"
 
+Prints the id of the new item. An element goes in a library folder.
+
 Values
   title=Hello            text
   title@da-DK=Hej        text for one culture, on a property that varies by culture
   count:=3               JSON
-  body=@file.html        the content of a file (or - for stdin)
+  body=@file.html        the content of a file, or of stdin with @-. HTML for rich text
+  image=<media id>       a media or content picker takes ids, with a comma between several
+  tags:=@tags.json       JSON from a file
   grid.contentData[key=<id>].values[alias=heading].value=Hello    one place inside a value
 
   --yes          do it without asking
@@ -128,7 +140,8 @@ Values
 ```
 umb publish <id or path> [--culture da-DK]
 
-Publishes the unpublished changes, in every culture that has them or in one.
+Publishes the unpublished changes, in every culture that has them or in one. The plan shows what visitors
+will see change.
   --yes          do it without asking
   --plan <id>    with --yes: stop if the plan is no longer the one with this id
   --no-input     never ask, only show the plan
@@ -139,6 +152,7 @@ Publishes the unpublished changes, in every culture that has them or in one.
 ```
 umb unpublish <id or path> [--culture da-DK]
 
+Takes it offline, and everything below it. The plan shows what refers to it.
   --yes          do it without asking
   --plan <id>    with --yes: stop if the plan is no longer the one with this id
   --no-input     never ask, only show the plan
@@ -149,7 +163,7 @@ umb unpublish <id or path> [--culture da-DK]
 ```
 umb trash <id or path>
 
-Moves it to the recycle bin. The plan shows what refers to it.
+Moves it and everything below it to the recycle bin. The plan shows what refers to it.
   --yes          do it without asking
   --plan <id>    with --yes: stop if the plan is no longer the one with this id
   --no-input     never ask, only show the plan
@@ -179,6 +193,8 @@ can be read and saved by id. Types can be named by alias.
 
   umb edit document-type article 'properties[alias=title].name=Heading'
   umb edit data-type <id> --add 'values:={"alias":"maxChars","value":80}'
+
+Write a key that holds a dot as ["Umbraco.BlockList"].
   --yes          do it without asking
   --plan <id>    with --yes: stop if the plan is no longer the one with this id
   --no-input     never ask, only show the plan
@@ -250,15 +266,23 @@ umb access <read|write|delete|admin> [--site <name>]
 
 Sets how far agents may go on this site. Each level includes the ones before it. Local sites start with
 delete, others with read. admin adds writes to users, user groups, security and the installation.
+
+  read     change nothing
+  write    create, change, publish, unpublish, and move to the recycle bin
+  delete   delete for good
+  admin    everything
+
+With credentials from the environment, set UMBRACO_ACCESS instead. Next to saved credentials that variable
+can only lower the level.
 This stops mistakes. The API user's own permissions in Umbraco are the real limit.
 ```
 
 ### logout
 
 ```
-umb logout
+umb logout [--site <name>]
 
-Forget the API user.
+Removes the credentials that "umb login" saved for this site, and its cached token.
 ```
 
 ### skill

@@ -28,7 +28,7 @@ The file holds addresses and no secrets, so commit it. Each person signs in to t
 
 ## CI and cloud agents
 
-Set these where nobody can sign in:
+Set the first three together where nobody can sign in. They win over saved credentials and the default in `umb.json`:
 
 | Variable | |
 | --- | --- |
@@ -36,7 +36,7 @@ Set these where nobody can sign in:
 | `UMBRACO_CLIENT_ID` | The API user's client id |
 | `UMBRACO_CLIENT_SECRET` | Its secret |
 | `UMBRACO_API_KEY` | The Delivery API key, for drafts and private sites. Optional. |
-| `UMBRACO_ACCESS` | The [access level](/access). Optional. |
+| `UMBRACO_ACCESS` | The [access level](/access). Optional. Without it a site that is not local gets `read`. |
 
 ## Certificates
 

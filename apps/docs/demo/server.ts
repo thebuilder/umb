@@ -94,10 +94,16 @@ export function createSite(site: any, state: State) {
     state.delivery[id] = { ...before, name, updateDate: now(), properties }
   }
 
+  /** What is live of an item, as the Management API shows it. The recorded pages were live as they are. */
+  const live = (kind: string, id: string) => {
+    const shown = state.entities[id]?.live ?? site.entities[kind]?.find((e: any) => e.id === id)
+    return shown?.variants.some((v: any) => /^Published/.test(v.state ?? '')) ? shown : undefined
+  }
+
   function change(kind: Kind, id: string, action: string | undefined, method: string, body: any): Answer {
     const current = entity(kind, id)
     if (!current) return problem(404, 'Not Found', `The requested ${kind} could not be found`)
-    const next = structuredClone({ ...current, kind })
+    const next = structuredClone({ ...current, kind, live: live(kind, id) })
     state.entities[id] = next
     const inCultures = (list?: (string | null)[] | null) => next.variants.filter((v: any) => !list?.length || list.includes(v.culture))
     if (method === 'PUT' && !action) {
@@ -113,11 +119,13 @@ export function createSite(site: any, state: State) {
     }
     if (action === 'publish') {
       for (const v of inCultures(body?.publishSchedules?.map((s: any) => s.culture))) Object.assign(v, { state: 'Published', publishDate: now() })
+      next.live = structuredClone({ values: next.values, variants: next.variants })
       if (kind === 'document') publish(id)
       return ok()
     }
     if (action === 'unpublish') {
       for (const v of inCultures(body?.cultures)) v.state = 'Draft'
+      if (next.variants.every((v: any) => v.state === 'Draft')) next.live = { variants: [], values: [] }
       if (next.variants.every((v: any) => v.state === 'Draft')) state.delivery[id] = null
       return ok()
     }
@@ -157,13 +165,18 @@ export function createSite(site: any, state: State) {
       if (second === 'batch') return ok({ total: ids.length, items: site.entities[first].filter((e: any) => ids.includes(e.id)) })
       if (second === 'urls') return ok(ids.map((id) => ({ id, urlInfos: urls(first, id) })))
       if (second === 'validate' || third === 'validate') return ok()
+      if (third === 'published') {
+        const shown = live(first, second)
+        return shown ? ok(shown) : problem(404, 'Not Found')
+      }
+      if (third === 'referenced-descendants') return page([], query)
       if (third === 'referenced-by') {
         const pointing = contentKinds.flatMap((k) => nodes(k).filter((n) => n.id !== second && JSON.stringify(entity(k, n.id).values).includes(second)))
         return page(pointing.map((n) => ({ id: n.id, name: n.variants[0].name })), query)
       }
       if (method === 'GET' && second && !third) {
         const found = entity(first, second)
-        return found ? ok({ ...found, kind: undefined, parent: undefined }) : problem(404, 'Not Found', `The requested ${first} could not be found`)
+        return found ? ok({ ...found, kind: undefined, parent: undefined, live: undefined }) : problem(404, 'Not Found', `The requested ${first} could not be found`)
       }
       if (contentKinds.includes(first)) {
         if (method === 'POST' && !second) {

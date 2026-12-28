@@ -1,8 +1,7 @@
 # Umbraco CLI
 
 `umb` works with an Umbraco site from the command line: content, media, document types, data types and
-everything else in the Management and Delivery APIs. It is made for coding agents, and it is just as
-usable by hand.
+everything else in the Management and Delivery APIs. It works for coding agents and for a person at a terminal.
 
 It needs Node.js 22.21 or later and Umbraco 17, 18 or 19. Nothing is installed in Umbraco.
 
@@ -28,7 +27,8 @@ It needs Node.js 22.21 or later and Umbraco 17, 18 or 19. Nothing is installed i
    [skills](https://skills.sh) puts it where your agent looks. `umb skill` prints the one for your version.
 
 For CI and cloud agents, set `UMBRACO_BASE_URL`, `UMBRACO_CLIENT_ID` and `UMBRACO_CLIENT_SECRET` instead of
-signing in. `UMBRACO_API_KEY` is the Delivery API key and `UMBRACO_ACCESS` the access level.
+signing in, all three. `UMBRACO_API_KEY` is the Delivery API key and `UMBRACO_ACCESS` the access level, which is
+`read` without it unless the site is on `localhost`.
 
 ## Use it
 
@@ -52,8 +52,8 @@ values[title].value
 Do it? [y/N]
 ```
 
-An agent, a script or a pipe is not asked. It gets the plan and its id, and nothing changes until it runs
-the command again with `--yes --plan <id>`. That stops if the content changed in between.
+Without a terminal, as in most agents and scripts, or with `--no-input`, it does not ask. It prints the plan and its id, and nothing changes until
+you run the command again with `--yes --plan <id>`. That stops if the content changed in between.
 
 In a terminal the output has colours, columns and a pager. Elsewhere it is compact text, or JSON from `get`,
 `call` and `delivery`. `--json` gives JSON from every command that reads.
@@ -70,8 +70,8 @@ umb api redirect
 umb call GetRedirectManagement take=5
 ```
 
-A site in production mode serves no API documents. The CLI then uses Umbraco's own list for that major,
-which leaves out packages.
+Umbraco serves no API documents in ASP.NET's `Production` environment. The CLI then uses a list it carries
+for that major version, which leaves out packages.
 
 ## Several sites
 
@@ -87,8 +87,8 @@ send them somewhere else.
 
 ## Access
 
-Each site has an access level: `read`, `write`, `delete` or `admin`. Local sites start with `delete`, others
-with `read`. `umb access write --site live` changes it and asks a person at a terminal to confirm.
+Each site has an access level: `read`, `write`, `delete` or `admin`. Sites on `localhost` start with `delete`, others
+with `read`. `write` includes moving to the recycle bin. `umb access write --site live` changes it and asks a person at a terminal to confirm.
 
 This stops mistakes, not a determined agent that can read your files. The API user's permissions in Umbraco
 are the real limit, so give it its own user group.

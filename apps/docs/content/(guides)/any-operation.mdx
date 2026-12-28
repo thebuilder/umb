@@ -27,6 +27,6 @@ umb call GET /umbraco/management/api/v1/server/information
 
 Calls that write show their plan and need `--yes`, as every other command does.
 
-## Sites in production mode
+## Sites without API documents
 
-Umbraco serves no API documents in production mode. `umb` then uses Umbraco's own list for that version, which leaves out packages. `umb status` says which one it uses, and `--refresh` reads it again.
+Umbraco serves no API documents when ASP.NET runs in its `Production` environment, as most live sites do. `umb` then uses a list it carries for that major version, which leaves out packages. `umb status` says which one it uses, and `--refresh` reads it again.

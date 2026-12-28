@@ -15,5 +15,7 @@ export const createInterface = () => ({
       }
       process.stdin.on('data', read)
     }),
+  /** Nothing closes the prompt here but an answer. */
+  once: () => undefined,
   close: () => undefined,
 })

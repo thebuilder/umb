@@ -8,14 +8,19 @@ seo:
 | Exit code | Meaning |
 | --- | --- |
 | 1 | Umbraco refused the request. Its field errors are in the message. |
-| 2 | The command was written wrong |
+| 2 | The command was written wrong, it found no such item, or the plan has changed |
 | 3 | Sign-in is missing or was rejected |
 | 4 | The site did not answer |
 | 5 | The [access level](/access) forbids it |
+| 70 | A bug in `umb`. Please report it. |
 
 ## A path is not found
 
 Paths are looked up through the Delivery API, so they work for published pages on a site where it is on. Use the id from `umb find` or `umb tree` for a draft. For a path in another language, add `--culture`.
+
+## Git Bash changes a path
+
+Git Bash on Windows turns `/articles/` into a Windows path. Set `MSYS_NO_PATHCONV=1`, or use an id.
 
 ## Umbraco returns 403
 
@@ -27,7 +32,7 @@ Something changed since the plan was made. Run the command without `--yes` and r
 
 ## An operation from a package is missing
 
-The site may run in production mode, where it serves no API documents. See [Call any operation](/any-operation).
+The site may serve no API documents, as most live sites do. See [Call any operation](/any-operation).
 
 ## Search misses a new page
 

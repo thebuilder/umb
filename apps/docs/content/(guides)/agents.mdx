@@ -9,7 +9,7 @@ The skill tells the agent to run `umb status` first, to read the content model w
 
 ## How a change is made
 
-An agent is never asked a question. A command that writes prints the plan and stops:
+An agent's shell is usually no terminal, so a command that writes prints the plan and stops. In a terminal it asks, unless `--no-input` is there:
 
 ```
 $ umb set /articles/harbour-mornings title="Harbour evenings"
@@ -31,7 +31,7 @@ The agent runs it again with that id. If someone edited the page in between, the
 
 ## What the agent can reach
 
-Two things decide it: the permissions of the API user in Umbraco, and the site's [access level](/access) on your computer. Local sites start with `delete`, others with `read`.
+Two things decide it: the permissions of the API user in Umbraco, and the site's [access level](/access) on your computer. Sites on `localhost` start with `delete`, others with `read`.
 
 ## Output
 
