@@ -14,13 +14,15 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         node: [22, 24]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
-      - run: node dist/cli.js help
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # umb browse needs Node.js 24, the CLI also runs on 22.
+      - run: pnpm verify ${{ matrix.node == 22 && '--filter=@thebuilder/umbraco-cli' || '' }}
+      - run: node packages/cli/dist/cli.js help
+      - if: matrix.node == 24
+        run: node packages/browse/dist/main.js --help

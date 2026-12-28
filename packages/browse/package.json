@@ -1,0 +1,49 @@
+{
+  "name": "@thebuilder/umbraco-browse",
+  "version": "0.1.0",
+  "description": "Browse an Umbraco site in the terminal: the content tree, pages and search.",
+  "keywords": [
+    "umbraco",
+    "cli",
+    "tui",
+    "terminal"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "umb-browse": "dist/main.js"
+  },
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc",
+    "test": "node --test test/*.test.ts",
+    "e2e": "node --test test/e2e/*.e2e.ts",
+    "prepack": "pnpm run build"
+  },
+  "dependencies": {
+    "@thebuilder/umbraco-cli": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "esbuild": "^0.28.2",
+    "tui": "0.5.3",
+    "typescript": "catalog:"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thebuilder/umbraco-cli.git",
+    "directory": "packages/browse"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

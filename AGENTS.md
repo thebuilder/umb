@@ -1,6 +1,14 @@
 # Agents
 
-`@thebuilder/umbraco-cli` is a Node command, `umb`, for the Umbraco Management and Delivery APIs.
+A pnpm workspace with Turborepo. Run `pnpm verify` before you push.
+
+- `packages/cli`: `@thebuilder/umbraco-cli`, the `umb` command for the Umbraco Management and Delivery APIs.
+- `packages/browse`: `@thebuilder/umbraco-browse`, a terminal browser for people. `umb browse` starts it.
+
+A change to a package needs a changeset (`pnpm changeset`). No em dashes, no marketing words. No Claude
+co-author trailers in commits or pull requests.
+
+## packages/cli
 
 - No runtime dependencies. Node's own `http`, `util.parseArgs` and `node:test` are enough.
 - Don't hardcode what the site can tell us. Operations, bodies and value formats come from its API documents
@@ -11,6 +19,17 @@
 - Data goes to stdout through `print` in `src/output.ts`, notes and errors to stderr. A command that reads
   gives `print` the data and a way to write it, so `--json` and `--pick` always work.
 - Errors say what to do next, and keep Umbraco's field errors.
-- Update `src/help.ts`, `skill/SKILL.md` and `README.md` with the command they describe.
-- Run `npm run typecheck`, `npm test`, and `npm run e2e` on Umbraco 17, 18 and 19 for changes to requests.
-- No em dashes, no marketing words. No Claude co-author trailers in commits or pull requests.
+- Update `src/help.ts`, `skills/umbraco-cli/SKILL.md` and `README.md` with the command they describe.
+- `npx skills add thebuilder/umbraco-cli` finds the skill in `packages/cli/skills`, because the repository has
+  none in its root. Don't add a `SKILL.md` or a `skills` folder there.
+- Run `pnpm e2e` on Umbraco 17, 18 and 19 for changes to requests.
+
+## packages/browse
+
+- It only reads. `src/site.ts` holds every request it makes.
+- `src/page.ts` turns values into lines, `src/app.ts` has the state, the drawing and the keys.
+- [tui](https://github.com/vercel-labs/tui) is experimental, so its version is exact. It depends on a 587 MB
+  compiler that we don't use: `pnpm-workspace.yaml` leaves it out and the build bundles tui into `dist`, so it
+  must stay a dev dependency.
+- Content is untrusted text. Pass it through `clean` before it is drawn.
+- Tests press keys in tui's test app against a small HTTP server, and read the screen.

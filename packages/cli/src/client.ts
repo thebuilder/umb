@@ -48,9 +48,12 @@ export class Client {
   readonly site: Site
   #token?: string
   #agent?: http.Agent
+  readonly #quiet: boolean
 
-  constructor(site: Site) {
+  /** `quiet` keeps notes off stderr, for a program that draws the whole terminal. */
+  constructor(site: Site, options: { quiet?: boolean } = {}) {
     this.site = site
+    this.#quiet = options.quiet ?? false
   }
 
   /** Calls the site as the API user. Refuses anything above the site's access level. */
@@ -105,7 +108,7 @@ export class Client {
   /** Umbraco can answer 200 and still warn, for example that a page was saved and not published. */
   #printNotifications(reply: Reply) {
     const header = reply.headers['umb-notifications']
-    if (typeof header !== 'string') return
+    if (this.#quiet || typeof header !== 'string') return
     try {
       for (const n of JSON.parse(header)) {
         if (n.type === 'Warning' || n.type === 'Error') console.error(`${n.type}: ${[n.header, n.message].filter(Boolean).join(' - ')}`)
@@ -181,7 +184,7 @@ export class Client {
     // A person should not wonder whether it hangs.
     let noted = false
     const note = () => (noted = process.stderr.write(`Waiting for ${url.host}...`) || true)
-    const waiting = process.stderr.isTTY ? setTimeout(note, 700) : undefined
+    const waiting = process.stderr.isTTY && !this.#quiet ? setTimeout(note, 700) : undefined
     const done = () => {
       clearTimeout(waiting)
       if (noted) process.stderr.write('\r\x1b[K')

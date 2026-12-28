@@ -1,106 +1,38 @@
 # Umbraco CLI
 
-`umb` works with an Umbraco site from the command line: content, media, document types, data types and
-everything else in the Management and Delivery APIs. It is made for coding agents, and it is just as
-usable by hand.
+Work with an Umbraco site from the command line, through its Management and Delivery APIs. For Umbraco 17, 18
+and 19. Nothing is installed in Umbraco.
 
-It needs Node.js 22.21 or later and Umbraco 17, 18 or 19. Nothing is installed in Umbraco.
-
-## Set up
-
-1. In the backoffice, go to Users and create an API user. Put it in a group that may do what the agent
-   should do, and add client credentials to it.
-2. In your project, sign in:
-
-   ```bash
-   npm install --global @thebuilder/umbraco-cli
-   umb login https://localhost:44300
-   ```
-
-   The credentials are saved for your user, outside the project. `umb.json` gets the address and can be
-   committed.
-3. Add the skill for your agent:
-
-   ```bash
-   umb skill .claude/skills
-   ```
-
-For CI and cloud agents, set `UMBRACO_BASE_URL`, `UMBRACO_CLIENT_ID` and `UMBRACO_CLIENT_SECRET` instead of
-signing in. `UMBRACO_API_KEY` is the Delivery API key and `UMBRACO_ACCESS` the access level.
-
-## Use it
+| Package | Command | For |
+| --- | --- | --- |
+| [`@thebuilder/umbraco-cli`](packages/cli) | `umb` | Coding agents, scripts and people. Reads and changes anything the APIs can. |
+| [`@thebuilder/umbraco-browse`](packages/browse) | `umb browse` | People. The content tree, pages and search on one screen. |
 
 ```bash
-umb schema                        # the whole content model, one line per property
-umb find harbour
-umb get /articles/harbour-mornings
-umb set /articles/harbour-mornings title="Harbour evenings"
+npm install --global @thebuilder/umbraco-cli
+umb login https://localhost:44300
+npx skills add thebuilder/umbraco-cli    # the skill for your agent
 ```
 
-The last command shows what it would change, and asks:
-
-```
-Update document "Harbour mornings" (e0000000-0000-0000-0000-000000000003)
-on local (https://localhost:44300)
-
-values[title].value
-  - "Harbour mornings"
-  + "Harbour evenings"
-
-Do it? [y/N]
-```
-
-An agent, a script or a pipe is not asked. It gets the plan and its id, and nothing changes until it runs
-the command again with `--yes --plan <id>`. That stops if the content changed in between.
-
-In a terminal the output has colours, columns and a pager. Elsewhere it is compact text, or JSON from `get`,
-`call` and `delivery`. `--json` gives JSON from every command that reads.
-
-`umb help` lists the commands and `umb help set` explains one.
-
-## Any operation
-
-`umb api` reads the API documents from your site, so it knows the operations of your version and of the
-packages you installed.
-
-```bash
-umb api redirect
-umb call GetRedirectManagement take=5
-```
-
-A site in production mode serves no API documents. The CLI then uses Umbraco's own list for that major,
-which leaves out packages.
-
-## Several sites
-
-```json
-{
-  "default": "local",
-  "sites": { "local": "https://localhost:44300", "live": "https://cms.example.com" }
-}
-```
-
-`umb status --site live` uses another one. Credentials belong to an address, so editing `umb.json` cannot
-send them somewhere else.
-
-## Access
-
-Each site has an access level: `read`, `write`, `delete` or `admin`. Local sites start with `delete`, others
-with `read`. `umb access write --site live` changes it and asks a person at a terminal to confirm.
-
-This stops mistakes, not a determined agent that can read your files. The API user's permissions in Umbraco
-are the real limit, so give it its own user group.
-
-On `localhost` the CLI accepts ASP.NET's development certificate without checking it. Everywhere else the
-certificate must be valid, and plain http is refused.
+The [CLI's README](packages/cli#readme) has the setup, the commands and the access levels.
 
 ## Work on it
 
+It is a pnpm workspace with Turborepo. Use Node.js 24, because `umb browse` needs it.
+
 ```bash
-npm install
-npm test
-npm run build
-npm run e2e    # changes the site in UMBRACO_BASE_URL, so use one you can throw away
+corepack enable
+pnpm install
+pnpm verify    # typecheck, test and build
+pnpm e2e       # changes the site in UMBRACO_BASE_URL, so use one you can throw away
 ```
 
-`node scripts/catalog.mjs` rebuilds the bundled API lists when a new Umbraco major comes out.
+### Release
+
+1. Run `pnpm changeset` in a pull request that changes a package. It asks which packages and how much.
+2. When you want to release, run `pnpm changeset version`, which sets the versions and changelogs, and merge that.
+3. Run the Publish workflow. It publishes every version that npm does not have yet, and tags it.
+
+The workflow uses npm's trusted publishing, so there is no token. npm can only trust it for a package that
+exists. Publish each package once by hand with `pnpm --filter <package> publish`, then add `publish.yml` in this
+repository as its trusted publisher on npmjs.com.

@@ -1,0 +1,14 @@
+packages:
+  - packages/*
+
+catalog:
+  '@types/node': ^22.20.8
+  typescript: ^7.1.2
+
+allowBuilds:
+  esbuild: true
+
+overrides:
+  # tui installs scriptc, its compiler to native executables, for every platform: 587 MB. We only
+  # bundle tui's JavaScript.
+  'tui>scriptc': '-'
