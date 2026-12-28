@@ -327,7 +327,7 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
   /** Writes spans on one row and cuts them at its end. A marked row is inverted, whatever the terminal's colours. */
   function draw(frame: Frame, rect: Rect, y: number, spans: [string, Tone?][], mark?: 'on' | 'off') {
     if (y >= rect.y + rect.rows) return
-    const under: StyleInput = mark === 'on' ? { inverse: true } : mark === 'off' ? { underline: true } : {}
+    const under: StyleInput = mark === 'on' ? { inverse: true } : mark === 'off' ? { bold: true } : {}
     if (mark === 'on') paint(frame, { ...rect, y, rows: 1 }, under)
     let x = rect.x
     const end = rect.x + rect.columns
