@@ -1,0 +1,98 @@
+// Runs the built CLI against a real site and changes it, so point it at one you can throw away.
+// UMBRACO_BASE_URL, UMBRACO_CLIENT_ID, UMBRACO_CLIENT_SECRET: an administrator API user.
+// The site needs a document type "article" with title, body and image, allowed below E2E_PARENT.
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { before, test } from 'node:test'
+
+const cli = join(import.meta.dirname, '../../dist/cli.js')
+const parent = process.env.E2E_PARENT ?? '/articles/'
+const cache = mkdtempSync(join(tmpdir(), 'umb-e2e-'))
+const env = { ...process.env, XDG_CACHE_HOME: cache }
+const umb = (...args: string[]) => execFileSync(process.execPath, [cli, ...args], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+const refused = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { env, encoding: 'utf8' })
+const data = (...args: string[]) => JSON.parse(umb(...args, '--all'))
+const newId = (text: string) => /\(([0-9a-f-]{36})\)/.exec(text)![1]!
+const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+let article: string
+/** Umbraco renumbers sort orders on every save, the backoffice's own too. */
+const withoutOrder = (value: unknown) => JSON.parse(JSON.stringify(value, (k, v) => (k === 'sortOrder' ? undefined : v)))
+
+before(() => assert.match(umb('status'), /Umbraco \d+/))
+
+test('create, change, publish and trash an article', () => {
+  const args = ['create', 'article', '--parent', parent, '--name', 'CLI article', 'title=First']
+  assert.match(umb(...args), /Nothing is changed yet/)
+  article = newId(umb(...args, '--yes'))
+  assert.equal(data('get', article).state, 'Draft')
+
+  umb('set', article, 'title=Second', 'body:={"markup":"<p>Hello</p>"}', '--publish', '--yes')
+  const saved = data('get', article)
+  assert.equal(saved.state, 'Published')
+  assert.equal(saved.values.title, 'Second')
+  assert.equal(saved.values.body.markup, '<p>Hello</p>')
+
+  umb('set', article, 'body.markup=<p>Changed</p>', '--yes')
+  const draft = data('get', article)
+  assert.equal(draft.values.body.markup, '<p>Changed</p>')
+  assert.equal(draft.values.title, 'Second')
+  assert.equal(draft.state, 'PublishedPendingChanges')
+
+  umb('publish', article, '--yes')
+  assert.equal(data('get', article).state, 'Published')
+  umb('unpublish', article, '--yes')
+  assert.equal(data('get', article).state, 'Draft')
+  umb('trash', article, '--yes')
+  assert.equal(data('get', article).isTrashed, true)
+  umb('call', 'DeleteRecycleBinDocumentById', `id=${article}`, '--yes')
+  assert.equal(refused('get', article).status, 2)
+})
+
+test('a value of the wrong type is refused', () => {
+  const result = refused('create', 'article', '--parent', parent, '--name', 'x', 'image=not-json', '--yes')
+  // Sites that offer no value schemas cannot check this.
+  if (umb('api', 'GetDataTypeSchemasBatch').startsWith('GetDataTypeSchemasBatch')) assert.match(result.stderr, /image takes array/)
+})
+
+test('upload a file and use it', () => {
+  const file = join(cache, 'pixel.png')
+  writeFileSync(file, pixel)
+  assert.match(umb('upload', file), /Nothing is changed yet/)
+  const id = newId(umb('upload', file, '--name', 'CLI pixel', '--yes'))
+  const media = data('get', id)
+  assert.equal(media.kind, 'media')
+  assert.equal(Number(media.values.umbracoWidth), 1)
+  umb('trash', id, '--yes')
+  umb('call', 'DeleteRecycleBinMediaById', `id=${id}`, '--yes')
+})
+
+test('every type and data type survives an edit unchanged, apart from the edit', () => {
+  for (const resource of ['document-type', 'data-type', 'media-type']) {
+    const ids: string[] = data('call', `GetTree${resource.replace(/(^|-)(\w)/g, (_, __, c) => c.toUpperCase())}Root`, 'take=200').items.filter((i: any) => !i.isFolder).map((i: any) => i.id)
+    assert.ok(ids.length, resource)
+    for (const id of ids.slice(0, 12)) {
+      const original = data('call', 'GET', `/umbraco/management/api/v1/${resource}/${id}`)
+      umb('edit', resource, id, `name=${original.name} x`, '--yes')
+      umb('edit', resource, id, `name=${original.name}`, '--yes')
+      assert.deepEqual(withoutOrder(data('call', 'GET', `/umbraco/management/api/v1/${resource}/${id}`)), withoutOrder(original), `${resource} ${original.name}`)
+    }
+  }
+})
+
+test('add a property setting and take it away again', () => {
+  const id = data('call', 'GetTreeDataTypeRoot', 'take=200').items.find((i: any) => /text/i.test(i.name) && !i.isFolder).id
+  const before = data('call', 'GetDataTypeById', `id=${id}`)
+  umb('edit', 'data-type', id, '--add', 'values:={"alias":"cliTest","value":80}', '--yes')
+  assert.equal(data('call', 'GetDataTypeById', `id=${id}`).values.find((v: any) => v.alias === 'cliTest').value, 80)
+  umb('edit', 'data-type', id, '--unset', 'values[alias=cliTest]', '--yes')
+  assert.deepEqual(data('call', 'GetDataTypeById', `id=${id}`), before)
+})
+
+test('every operation the site has can be described', () => {
+  const total = Number(/^(\d+) operations/.exec(umb('api'))![1])
+  assert.ok(total > 400)
+  for (const id of ['PostDocument', 'PostTemporaryFile', 'PutDocumentTypeById', 'PostUserGroup']) assert.match(umb('api', id), new RegExp(`^${id.replace('.', '\\.')}  `))
+})

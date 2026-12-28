@@ -1,0 +1,207 @@
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
+import http from 'node:http'
+import https from 'node:https'
+import { join } from 'node:path'
+import { accessFor, allows, normalizePath } from './access.ts'
+import { cacheDir, isLoopback, type Site, writePrivate } from './config.ts'
+import { CliError, Exit } from './errors.ts'
+
+export type Query = Record<string, string | number | boolean | readonly string[] | undefined>
+
+export interface RequestOptions {
+  query?: Query
+  headers?: Record<string, string | undefined>
+  json?: unknown
+  form?: FormData
+  /** Return the response for a status other than 2xx, instead of throwing. */
+  tolerate?: number[]
+}
+
+export interface Reply {
+  status: number
+  headers: http.IncomingHttpHeaders
+  /** Parsed JSON, or the text when the response is something else. */
+  data: any
+}
+
+const timeoutMs = 100_000
+export const managementApi = '/umbraco/management/api/v1'
+
+/** Umbraco's problem details in readable lines. Keeps the field errors, which say what to fix. */
+export function describeProblem(data: any): string[] {
+  if (!data || typeof data !== 'object') return typeof data === 'string' && data && !data.startsWith('<') ? [data.slice(0, 500)] : []
+  const lines = [data.title, data.detail, data.operationStatus && `Status: ${data.operationStatus}`]
+  const errors = Array.isArray(data.errors) ? data.errors : data.errors ? [data.errors] : []
+  for (const entry of errors) {
+    for (const [field, messages] of Object.entries(entry ?? {})) lines.push(`  ${field}: ${[messages].flat().map(String).join(' ')}`)
+  }
+  for (const key of ['missingProperties', 'invalidProperties', 'missingCultures', 'invalidCultures']) {
+    if (data[key]?.length) lines.push(`  ${key}: ${data[key].join(', ')}`)
+  }
+  return [...new Set(lines.filter((l): l is string => typeof l === 'string' && l !== ''))]
+}
+
+const key = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 24)
+
+export class Client {
+  readonly site: Site
+  #token?: string
+  #agent?: http.Agent
+
+  constructor(site: Site) {
+    this.site = site
+  }
+
+  /** Calls the site as the API user. Refuses anything above the site's access level. */
+  async request(method: string, rawPath: string, options: RequestOptions = {}): Promise<Reply> {
+    const path = normalizePath(rawPath)
+    this.assertAccess(method, path)
+    const delivery = /^\/umbraco\/delivery\//i.test(path)
+    const send = async () => {
+      const auth: Record<string, string | undefined> = delivery
+        ? { 'api-key': this.site.credentials?.apiKey }
+        : { authorization: `Bearer ${await this.#authenticate()}` }
+      return this.#send(method, path, { ...options, headers: { ...options.headers, ...auth } })
+    }
+    let reply = await send()
+    if (reply.status === 401 && !delivery) {
+      this.#forgetToken()
+      reply = await send()
+    }
+    this.#printNotifications(reply)
+    if ((reply.status >= 200 && reply.status < 300) || options.tolerate?.includes(reply.status)) return reply
+    throw this.#failure(method, path, reply)
+  }
+
+  async get(path: string, query?: Query): Promise<any> {
+    return (await this.request('GET', `${managementApi}/${path}`, { query })).data
+  }
+
+  /** A request without credentials, for the API documents. */
+  anonymous(path: string): Promise<Reply> {
+    return this.#send('GET', path, {})
+  }
+
+  assertAccess(method: string, path: string) {
+    const needed = accessFor(method, normalizePath(path))
+    if (allows(this.site.access, needed)) return
+    throw new CliError(
+      `${method} ${path} needs "${needed}" access and ${this.site.name} has "${this.site.access}". Ask the person to run "umb access ${needed} --site ${this.site.name}" in their own terminal if they want this.`,
+      Exit.access,
+    )
+  }
+
+  #failure(method: string, path: string, reply: Reply): CliError {
+    const lines = [`${method} ${path} returned ${reply.status}.`, ...describeProblem(reply.data)]
+    const { status } = reply
+    if (status === 403) lines.push('The API user has no permission for this. Its user group in Umbraco decides that.')
+    if (status === 401 && path.includes('/delivery/')) lines.push('The Delivery API is private here. It needs the API key, which "umb login" can store.')
+    if (status === 404 && path.includes('/delivery/')) lines.push('Nothing is published there, or the Delivery API is off.')
+    if (status >= 300 && status < 400) lines.push(`The site redirects to ${reply.headers.location}. Use that address for the site.`)
+    return new CliError(lines.join('\n'), status === 401 ? Exit.auth : Exit.refused)
+  }
+
+  /** Umbraco can answer 200 and still warn, for example that a page was saved and not published. */
+  #printNotifications(reply: Reply) {
+    const header = reply.headers['umb-notifications']
+    if (typeof header !== 'string') return
+    try {
+      for (const n of JSON.parse(header)) {
+        if (n.type === 'Warning' || n.type === 'Error') console.error(`${n.type}: ${[n.header, n.message].filter(Boolean).join(' - ')}`)
+      }
+    } catch {
+      // A header we cannot read is not worth failing a finished request for.
+    }
+  }
+
+  get #tokenPath() {
+    const { clientId, clientSecret } = this.site.credentials!
+    return join(cacheDir(), `token-${key(`${this.site.origin}\n${clientId}\n${clientSecret}`)}.json`)
+  }
+
+  #forgetToken() {
+    this.#token = undefined
+    rmSync(this.#tokenPath, { force: true })
+  }
+
+  async #authenticate(): Promise<string> {
+    if (this.#token) return this.#token
+    const { credentials, origin } = this.site
+    if (!credentials) {
+      throw new CliError(`No credentials for ${origin}. Ask the person to run "umb login ${origin}" in their own terminal. Do not ask for the secret in chat.`, Exit.auth)
+    }
+    if (existsSync(this.#tokenPath)) {
+      try {
+        const saved = JSON.parse(readFileSync(this.#tokenPath, 'utf8'))
+        if (saved.expires > Date.now()) return (this.#token = saved.token as string)
+      } catch {
+        // Ask for a new one.
+      }
+    }
+    const body = new URLSearchParams({ grant_type: 'client_credentials', client_id: credentials.clientId, client_secret: credentials.clientSecret })
+    const reply = await this.#send('POST', `${managementApi}/security/back-office/token`, { form: body as unknown as FormData })
+    if (reply.status !== 200 || !reply.data?.access_token) {
+      const detail = reply.data?.error_description ?? describeProblem(reply.data).join(' ')
+      throw new CliError(`${origin} rejected the API user (${reply.status}). ${detail}`.trim(), Exit.auth)
+    }
+    const { access_token: token, expires_in: seconds } = reply.data
+    writePrivate(this.#tokenPath, JSON.stringify({ token, expires: Date.now() + (seconds - 30) * 1000 }))
+    return (this.#token = token)
+  }
+
+  async #send(method: string, path: string, options: RequestOptions): Promise<Reply> {
+    const url = new URL(path, this.site.origin)
+    for (const [name, value] of Object.entries(options.query ?? {})) {
+      for (const item of [value].flat()) if (item !== undefined) url.searchParams.append(name, String(item))
+    }
+    const headers: Record<string, string> = { accept: 'application/json' }
+    for (const [name, value] of Object.entries(options.headers ?? {})) if (value) headers[name] = value
+
+    let body: Buffer | undefined
+    if (options.form) {
+      const encoded = new Response(options.form)
+      headers['content-type'] = encoded.headers.get('content-type')!
+      body = Buffer.from(await encoded.arrayBuffer())
+    } else if (options.json !== undefined) {
+      headers['content-type'] = 'application/json'
+      body = Buffer.from(JSON.stringify(options.json))
+    }
+    if (body) headers['content-length'] = String(body.length)
+
+    const secure = url.protocol === 'https:'
+    const local = isLoopback(url.origin)
+    // ASP.NET's development certificate is not in Node's trust store. Only this machine can answer on
+    // loopback, so the certificate is not checked there. It is checked everywhere else.
+    this.#agent ??= new (secure ? https : http).Agent({
+      keepAlive: true,
+      ...(local ? { rejectUnauthorized: false } : { proxyEnv: process.env }),
+    } as https.AgentOptions)
+
+    return new Promise((resolve, reject) => {
+      const request = (secure ? https : http).request(url, { method, headers, agent: this.#agent, timeout: timeoutMs }, (response) => {
+        const chunks: Buffer[] = []
+        response.on('data', (chunk) => chunks.push(chunk))
+        response.on('error', reject)
+        response.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8')
+          let data: unknown = text
+          if (/[/+]json/.test(response.headers['content-type'] ?? '') && text) {
+            try {
+              data = JSON.parse(text)
+            } catch {
+              // Keep the text.
+            }
+          }
+          resolve({ status: response.statusCode ?? 0, headers: response.headers, data })
+        })
+      })
+      request.on('timeout', () => request.destroy(new Error(`no answer in ${timeoutMs / 1000} seconds`)))
+      request.on('error', (error: NodeJS.ErrnoException) => {
+        const reason = error.code === 'ECONNREFUSED' ? 'nothing is listening there. Is the site running?' : error.message || error.code
+        reject(new CliError(`Could not reach ${url.origin}: ${reason}`, Exit.network))
+      })
+      request.end(body)
+    })
+  }
+}

@@ -1,0 +1,141 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { basename } from 'node:path'
+import { accessFor, normalizePath } from './access.ts'
+import type { Catalog, Operation, Schema } from './catalog.ts'
+import { type Client, managementApi, type Query, type RequestOptions } from './client.ts'
+import { CliError } from './errors.ts'
+import { type OutputOptions, print } from './output.ts'
+import { apply, type WriteOptions } from './plan.ts'
+import { Model } from './schema.ts'
+import { change, diff, parseAssignment, parseJson, readInput } from './values.ts'
+
+const shortPath = (path: string) => path.replace(/^\/umbraco\/(management|delivery)\/api/, '')
+const row = (o: Operation) => `${o.id}  ${o.method} ${shortPath(o.path)}${o.summary ? `  ${o.summary.replace(/\.$/, '')}` : ''}`
+
+/** `umb api`: the groups, a search, or one operation in full. */
+export function describeApi(catalog: Catalog, words: string[], options: { response?: boolean; take?: number }): string {
+  if (!words.length) {
+    const groups = catalog.tags.map((t) => `${t} (${catalog.operations.filter((o) => `${o.api}/${o.tag}` === t).length})`)
+    return [`${catalog.operations.length} operations, from ${catalog.source}.`, groups.join(', '), '', 'Search with "umb api <words>". See one with "umb api <operation id>".'].join('\n')
+  }
+  const text = words.join(' ')
+  const exact = words.length === 1 ? catalog.find(text) : undefined
+  if (exact) return describeOperation(catalog, exact, options.response)
+  const group = catalog.tags.find((t) => t.toLowerCase() === text.toLowerCase())
+  const found = group ? catalog.operations.filter((o) => `${o.api}/${o.tag}` === group) : catalog.search(text)
+  if (!found.length) throw new CliError(`No operation matches "${text}". Run "umb api" for the groups.`)
+  const take = options.take ?? 20
+  return [...found.slice(0, take).map(row), ...(found.length > take ? [`${found.length - take} more, see them with --take ${found.length}`] : [])].join('\n')
+}
+
+function describeOperation(catalog: Catalog, o: Operation, response?: boolean): string {
+  const lines = [`${o.id}  ${o.method} ${o.path}`]
+  if (o.summary) lines.push(o.summary)
+  lines.push(`Access: ${accessFor(o.method, normalizePath(o.path))}`)
+  if (o.parameters.length) lines.push('Parameters:', ...o.parameters.map((p) => `  ${p.name}${p.required ? '' : '?'}: ${catalog.shape(o.api, p.schema)}${p.in === 'query' ? '' : ` (${p.in})`}`))
+  if (o.body) lines.push(o.body.type === 'application/json' ? 'Body:' : `Body (${o.body.type}, pass fields as name=value and files as name=@path):`, `  ${catalog.shape(o.api, o.body.schema)}`)
+  if (response && o.response) lines.push('Response:', `  ${catalog.shape(o.api, o.response)}`)
+  const sample = o.parameters.filter((p) => p.required).map((p) => ` ${p.name}=...`).join('')
+  lines.push(`Call: umb call ${o.id}${sample}${o.body?.type === 'application/json' ? " --body '{...}'" : ''}`)
+  return lines.join('\n')
+}
+
+const readBody = (body: string) => parseJson(/^\s*[[{]/.test(body) ? body : readInput(body.replace(/^@/, '')), '--body')
+
+/** `umb call`: any operation, by its id or as a method and a path. */
+export async function call(client: Client, catalog: Catalog, args: string[], options: WriteOptions & OutputOptions & { body?: string }) {
+  const [first, ...others] = args
+  if (!first) throw new CliError('Name an operation: umb call <operation id> [name=value ...]. Find it with "umb api <words>".')
+  const raw = /^(get|head|post|put|patch|delete)$/i.test(first) ? first.toUpperCase() : undefined
+  const operation = raw ? undefined : catalog.need(first)
+  const method = raw ?? operation!.method
+  let path = raw ? (others.shift() ?? '') : operation!.path
+  const query: Record<string, string[]> = {}
+  const headers: Record<string, string> = {}
+  let form: FormData | undefined
+
+  if (raw && path.includes('?')) {
+    for (const [name, value] of new URLSearchParams(path.slice(path.indexOf('?') + 1))) (query[name] ??= []).push(value)
+    path = path.slice(0, path.indexOf('?'))
+  }
+  const multipart = operation?.body?.type === 'multipart/form-data'
+  const fields: Record<string, Schema> = multipart ? (catalog.resolve(operation!.api, operation!.body!.schema).properties ?? {}) : {}
+  for (const argument of others) {
+    const at = argument.indexOf('=')
+    if (at < 1) throw new CliError(`"${argument}" is not name=value.`)
+    const [name, value] = [argument.slice(0, at), argument.slice(at + 1)]
+    const same = (n: string) => n.toLowerCase() === name.toLowerCase()
+    const parameter = operation?.parameters.find((p) => same(p.name))
+    const field = Object.keys(fields).find(same)
+    if (raw || parameter?.in === 'query') (query[parameter?.name ?? name] ??= []).push(value)
+    else if (parameter?.in === 'header') headers[parameter.name] = value
+    else if (parameter) path = path.replace(`{${parameter.name}}`, encodeURIComponent(value))
+    else if (field) {
+      form ??= new FormData()
+      if (!value.startsWith('@')) form.set(field, value)
+      else if (existsSync(value.slice(1))) form.set(field, new Blob([readFileSync(value.slice(1))]), basename(value))
+      else throw new CliError(`There is no file "${value.slice(1)}".`)
+    } else {
+      const known = [...operation!.parameters.map((p) => p.name), ...Object.keys(fields)]
+      throw new CliError(`${operation!.id} has no parameter "${name}". It takes: ${known.join(', ') || 'none'}.`)
+    }
+  }
+  const missing = operation?.parameters.filter((p) => (p.in === 'path' ? path.includes(`{${p.name}}`) : p.in === 'query' && p.required && !query[p.name])) ?? []
+  if (missing.length) throw new CliError(`${operation!.id} needs ${missing.map((p) => `${p.name}=...`).join(' ')}`)
+
+  const json = options.body === undefined ? undefined : readBody(options.body)
+  if (operation?.body?.type === 'application/json' && json === undefined && catalog.resolve(operation.api, operation.body.schema).required?.length) {
+    throw new CliError(`${operation.id} needs --body. Its shape:\n  ${catalog.shape(operation.api, operation.body.schema)}`)
+  }
+  const request: RequestOptions = { query: query as Query, headers, json, form }
+  if (accessFor(method, normalizePath(path)) === 'read') {
+    print((await client.request(method, path, request)).data, options)
+    return
+  }
+  const shown = json === undefined ? [] : [JSON.stringify(json, null, 2).slice(0, 4000)]
+  const formFields = form && (await Promise.all([...form].map(async ([k, v]) => [k, typeof v === 'string' ? v : Buffer.from(await v.arrayBuffer()).toString('base64')])))
+  const reply = await apply(client, { title: `${operation ? `${operation.id}: ` : ''}${method} ${path}`, method, path, options: request, details: shown, fingerprint: [query, headers, json, formFields] }, options)
+  if (!reply) return
+  if (reply.data) print(reply.data, options)
+  else console.log(`Done (${reply.status}).${reply.headers['umb-generated-resource'] ? ` New id: ${reply.headers['umb-generated-resource']}` : ''}`)
+}
+
+/** Finds the GET and PUT pair for a resource such as `data-type`. */
+function pair(catalog: Catalog, resource: string): { get: Operation; put: Operation } {
+  const of = (method: string, path: string) => catalog.operations.find((o) => o.method === method && o.path === path)
+  const path = (r: string) => `${managementApi}/${r}/{id}`
+  const get = of('GET', path(resource))
+  const put = of('PUT', path(resource))
+  if (get && put) return { get, put }
+  const names = catalog.operations.filter((o) => o.method === 'PUT' && of('GET', o.path)).map((o) => /\/v1\/([^{]+)\/\{id\}$/.exec(o.path)?.[1])
+  throw new CliError(`Cannot edit "${resource}". Use one of: ${[...new Set(names.filter(Boolean))].join(', ')}.`)
+}
+
+/**
+ * `umb edit`: changes a few fields of anything with a GET and a PUT. Umbraco's PUT replaces the whole
+ * entity, so this reads it, keeps what PUT accepts, applies the changes and sends all of it back.
+ */
+export async function edit(client: Client, catalog: Catalog, resource: string, reference: string, args: string[], options: WriteOptions & { add?: string[]; unset?: string[] }) {
+  const { get, put } = pair(catalog, resource)
+  let id = reference
+  if (!/^[0-9a-f-]{36}$/i.test(id)) {
+    if (resource !== 'document-type' && resource !== 'media-type' && resource !== 'member-type') throw new CliError(`Pass the id. "umb find ${reference}" shows it.`)
+    id = (await Model.load(client, catalog, resource)).find(reference).id
+  }
+  const path = get.path.replace('{id}', id)
+  const current = (await client.request('GET', path)).data
+  const before = catalog.project(put.api, put.body?.schema, current)
+  const after = structuredClone(before)
+  for (const a of args.map(parseAssignment)) change(after, a.path, 'set', a.value)
+  for (const a of (options.add ?? []).map(parseAssignment)) change(after, a.path, 'add', a.value)
+  for (const p of options.unset ?? []) change(after, p, 'unset')
+  const unknown = Object.keys(after).filter((k) => !(k in (catalog.resolve(put.api, put.body?.schema).properties ?? after)))
+  if (unknown.length) throw new CliError(`${resource} has no ${unknown.join(', ')}. It has: ${Object.keys(before).join(', ')}.`)
+  const details = diff(before, after)
+  if (!details.length) {
+    console.log('Nothing to change: it already has these values.')
+    return
+  }
+  const name = current.name ?? current.alias ?? id
+  if (await apply(client, { title: `Update ${resource} "${name}" (${id})`, method: 'PUT', path, options: { json: after }, details }, options)) console.log(`Saved ${resource} "${name}" (${id}).`)
+}

@@ -1,0 +1,99 @@
+# Umbraco CLI
+
+`umb` works with an Umbraco site from the command line: content, media, document types, data types and
+everything else in the Management and Delivery APIs. It is made for coding agents, and it is just as
+usable by hand.
+
+It needs Node.js 22.21 or later and Umbraco 17, 18 or 19. Nothing is installed in Umbraco.
+
+## Set up
+
+1. In the backoffice, go to Users and create an API user. Put it in a group that may do what the agent
+   should do, and add client credentials to it.
+2. In your project, sign in:
+
+   ```bash
+   npm install --global @thebuilder/umbraco-cli
+   umb login https://localhost:44300
+   ```
+
+   The credentials are saved for your user, outside the project. `umb.json` gets the address and can be
+   committed.
+3. Add the skill for your agent:
+
+   ```bash
+   umb skill .claude/skills
+   ```
+
+For CI and cloud agents, set `UMBRACO_BASE_URL`, `UMBRACO_CLIENT_ID` and `UMBRACO_CLIENT_SECRET` instead of
+signing in. `UMBRACO_API_KEY` is the Delivery API key and `UMBRACO_ACCESS` the access level.
+
+## Use it
+
+```bash
+umb schema                        # the whole content model, one line per property
+umb find harbour
+umb get /articles/harbour-mornings
+umb set /articles/harbour-mornings title="Harbour evenings"
+```
+
+The last command changes nothing yet. It shows a plan:
+
+```
+Plan 072fe3f7 for local (https://localhost:44300)
+Update document "Harbour mornings" (e0000000-0000-0000-0000-000000000003)
+values[title].value
+  - "Harbour mornings"
+  + "Harbour evenings"
+
+Nothing is changed yet. To do it, add: --yes --plan 072fe3f7
+```
+
+`umb help` lists the commands and `umb help set` explains one.
+
+## Any operation
+
+`umb api` reads the API documents from your site, so it knows the operations of your version and of the
+packages you installed.
+
+```bash
+umb api redirect
+umb call GetRedirectManagement take=5
+```
+
+A site in production mode serves no API documents. The CLI then uses Umbraco's own list for that major,
+which leaves out packages.
+
+## Several sites
+
+```json
+{
+  "default": "local",
+  "sites": { "local": "https://localhost:44300", "live": "https://cms.example.com" }
+}
+```
+
+`umb status --site live` uses another one. Credentials belong to an address, so editing `umb.json` cannot
+send them somewhere else.
+
+## Access
+
+Each site has an access level: `read`, `write`, `delete` or `admin`. Local sites start with `delete`, others
+with `read`. `umb access write --site live` changes it and asks a person at a terminal to confirm.
+
+This stops mistakes, not a determined agent that can read your files. The API user's permissions in Umbraco
+are the real limit, so give it its own user group.
+
+On `localhost` the CLI accepts ASP.NET's development certificate without checking it. Everywhere else the
+certificate must be valid, and plain http is refused.
+
+## Work on it
+
+```bash
+npm install
+npm test
+npm run build
+npm run e2e    # changes the site in UMBRACO_BASE_URL, so use one you can throw away
+```
+
+`node scripts/catalog.mjs` rebuilds the bundled API lists when a new Umbraco major comes out.
