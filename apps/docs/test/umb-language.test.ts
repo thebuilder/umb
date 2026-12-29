@@ -20,6 +20,10 @@ test('a command shows its name, flags, placeholders and quoted text', () => {
   assert.deepEqual(coloured('umb set <id> title="A b" [--no-input]'), [['umb set', purple], ['<id>', orange], ['"A b"', string], ['--no-input', blue]])
 })
 
+test('a comment after a command is grey, and an address with a # is not', () => {
+  assert.deepEqual(coloured('umb api redirect  # search "it"\numb get /a#b'), [['umb api', purple], ['# search "it"', '#6A737D'], ['umb get', purple]])
+})
+
 test('a change shows what goes and what comes', () => {
   assert.deepEqual(coloured('  - "Old"\n  + "New"'), [['- "Old"', red], ['+ "New"', green]])
 })

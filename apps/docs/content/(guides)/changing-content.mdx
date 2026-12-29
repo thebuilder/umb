@@ -9,7 +9,7 @@ In a terminal, every change shows its plan and asks before it goes ahead. Add `-
 
 ## Values
 
-```sh
+```umb title="Terminal"
 umb set /articles/first title="New title" summary=@summary.txt
 umb set /articles/first title="New title" --publish
 ```
@@ -31,7 +31,7 @@ Only the values you name change. The first argument is an id, an address copied 
 
 `umb block` works on a block list, a block grid, a single block and the blocks in rich text:
 
-```sh
+```umb title="Terminal"
 umb block list /blocks sections
 umb block add /blocks sections heroBlock heading="Hello" --before 1
 umb block set /blocks sections 2 heading="New heading"
@@ -49,7 +49,7 @@ Publishing takes the whole draft of a page. The plan for `umb publish`, and for 
 
 ## Pages and media
 
-```sh
+```umb title="Terminal"
 umb create article --parent /articles/ --name "Second" title="Second"
 umb upload photo.jpg --parent <folder id>
 umb publish <id>                    # create prints the id
@@ -60,7 +60,7 @@ The plan for `trash` and `unpublish` names the items that refer to the page and 
 
 ## Move and copy
 
-```sh
+```umb title="Terminal"
 umb move <id> /articles/
 umb copy /articles/first /articles/ --below
 ```
@@ -71,7 +71,7 @@ umb copy /articles/first /articles/ --below
 
 `umb edit` changes a few fields of a document type, data type, template or anything else that can be read and saved by id:
 
-```sh
+```umb title="Terminal"
 umb edit document-type article 'properties[alias=title].name=Heading'
 ```
 
