@@ -10,6 +10,7 @@ import { after, before, beforeEach, test } from 'node:test'
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const [page, teaser, columnsType, look, a, b, row, inner, other] = [1, 2, 3, 4, 11, 12, 13, 14, 15].map(id) as [string, string, string, string, string, string, string, string, string]
 const [left, right] = [id(21), id(22)]
+const promo = id(31)
 
 const property = (alias: string, dataType: string, variesByCulture = false) => ({ alias, variesByCulture, dataType: { id: dataType } })
 const types: Record<string, any> = {
@@ -41,6 +42,13 @@ const start = () => ({
 
 let draft: any
 let languages = false
+let version = '18.4.0'
+/** What the library holds, by id. */
+let library: Record<string, any> = {}
+/** Umbraco's answer to a save of the page. */
+let saves = 200
+/** What Umbraco says is wrong with a new library item. */
+let problem = ''
 let requests: { method: string; path: string; body: string }[] = []
 let server: http.Server
 let origin: string
@@ -50,16 +58,26 @@ function answer(method: string, url: URL, body: string): [number, unknown?, Reco
   const path = url.pathname.replace('/umbraco/management/api/v1/', '')
   const ids = url.searchParams.getAll('id')
   if (path === 'security/back-office/token') return [200, { access_token: 't', expires_in: 300 }]
-  if (path === 'server/information') return [200, { version: '18.4.0' }]
+  if (path === 'server/information') return [200, { version }]
   if (path === `document/${page}` && method === 'GET') return [200, draft]
   if (path === `document/${b}` && method === 'GET') return [200, { ...draft, id: b, variants: [{ name: 'Parent', culture: null, segment: null, state: 'Draft' }] }]
   if (path === `document/${page}` && method === 'PUT') {
+    if (saves !== 200) return [saves, { title: 'No' }]
     draft = { ...draft, values: JSON.parse(body).values }
     return [200]
   }
   if (path === 'document-type/batch') return [200, { items: ids.map((i) => types[i]) }]
   if (path === 'data-type/schemas/batch') return [200, { items: [] }]
   const [kind, key] = path.split('/')
+  if (path === 'element/validate') return problem ? [400, { title: problem }] : [200]
+  if (path === 'element' && method === 'POST') {
+    const sent = JSON.parse(body)
+    library[sent.id] = { ...sent, variants: sent.variants.map((v: any) => ({ ...v, state: 'Draft' })) }
+    return [201]
+  }
+  if (kind === 'element' && method === 'GET') return library[key!] ? [200, library[key!]] : [404]
+  if (kind === 'element' && path.endsWith('/publish')) for (const v of library[key!].variants) v.state = 'Published'
+  if (path === 'item/language/default') return [200, { isoCode: 'en-US' }]
   if (kind === 'document-type' && types[key!]) return [200, { ...types[key!], variesByCulture: languages && key !== look }]
   if (kind === 'data-type' && dataTypes[key!]) return [200, dataTypes[key!]]
   if (path.endsWith('/copy')) return [201, undefined, { 'umb-generated-resource': id(99) }]
@@ -83,6 +101,11 @@ after(() => server.close())
 beforeEach(() => {
   requests = []
   languages = false
+  version = '18.4.0'
+  saves = 200
+  problem = ''
+  library = { [promo]: { id: promo, documentType: { id: teaser }, values: [{ alias: 'heading', culture: null, segment: null, value: 'Promo' }], variants: [{ name: 'Summer', culture: null, segment: null, state: 'Published' }] } }
+  delete types[teaser]!.allowedInLibrary
   for (const type of [types[teaser]!, types.page]) type.variesByCulture = false
   draft = { id: page, isTrashed: false, template: null, documentType: { id: 'page' }, values: Object.entries(start()).map(([alias, value]) => ({ alias, culture: null, segment: null, value })), variants: [{ name: 'Page', culture: null, segment: null, state: 'Draft' }] }
   home = mkdtempSync(join(tmpdir(), 'umb-test-'))
@@ -211,4 +234,135 @@ test('move and copy name the new parent, and copy takes the pages below only whe
   assert.match(await saved('copy', page, b), new RegExp(`The copy is a draft \\(${id(99)}\\)`))
   await saved('copy', page, b, '--below')
   assert.deepEqual(requests.filter((r) => r.path.endsWith('/copy')).map((r) => JSON.parse(r.body).includeDescendants), [false, true])
+})
+
+/** Puts the promo of the library first in the list. */
+const showPromo = () => value('list').layout['Umbraco.BlockList'].unshift({ key: id(41), contentKey: promo, settingsKey: null, isExternalContent: true })
+const libraryIds = () => Object.keys(library).filter((k) => k !== promo)
+
+test('list shows a block from the library with its content, and counts it', async () => {
+  version = '19.0.0'
+  showPromo()
+  const { out } = await umb('block', 'list', page, 'list')
+  assert.match(out, new RegExp(`^1 +teaser +Promo +from the library: Summer ${promo} +${id(41)}$`, 'm'))
+  assert.match(out, /^2 +teaser +First/m)
+  delete library[promo]
+  assert.match((await umb('block', 'list', page, 'list')).out, /^1 +missing +library item .* cannot be read/m)
+})
+
+test('the content of a library block is not changed from a page, and its settings are', async () => {
+  version = '19.0.0'
+  showPromo()
+  assert.match((await umb('block', 'set', page, 'list', '1', 'heading=x', '--yes')).err, new RegExp(`umb set ${promo}`))
+  assert.match((await umb('block', 'list', page, 'list.1.list')).err, /Its content is not on this page/)
+  await saved('block', 'set', page, 'list', '1', 'settings.colour=red')
+  assert.equal(value('list').layout['Umbraco.BlockList'][0].settingsKey, value('list').settingsData[0].key)
+  assert.equal(value('list').contentData.length, 2)
+})
+
+test('a library item can be on a page twice, and each place moves on its own', async () => {
+  version = '19.0.0'
+  await saved('block', 'add', page, 'list', promo, '--before', '1')
+  await saved('block', 'add', page, 'list', promo)
+  const layout = () => value('list').layout['Umbraco.BlockList']
+  assert.deepEqual(layout().map((n: any) => [n.contentKey, n.isExternalContent ?? false]), [[promo, true], [a, false], [b, false], [promo, true]])
+  assert.notEqual(layout()[0].key, layout()[3].key)
+  assert.equal(value('list').contentData.length, 2)
+  const second = layout()[3].key
+  await saved('block', 'move', page, 'list', second, '--after', '2')
+  assert.deepEqual(layout().map((n: any) => n.contentKey), [promo, a, promo, b])
+  await saved('block', 'remove', page, 'list', '1')
+  assert.deepEqual(layout().map((n: any) => n.key ?? n.contentKey), [a, second, b])
+})
+
+test('share moves the content of a block to a new library item, published before the page needs it', async () => {
+  version = '19.0.0'
+  assert.match((await umb('block', 'share', page, 'list', '1', '--name', 'Hero', '--yes')).err, /allowedInLibrary:=true/)
+  types[teaser]!.allowedInLibrary = true
+  const plan = (await umb('block', 'share', page, 'list', '1', '--name', 'Hero')).out
+  assert.match(plan, /Creates the library item "Hero" \(.*, and publishes it/)
+  assert.deepEqual(libraryIds(), [])
+  await saved('block', 'share', page, 'list', '1', '--name', 'Hero', '--plan', /--plan (\w+)/.exec(plan)![1]!)
+  const [made] = libraryIds()
+  assert.deepEqual([library[made!].variants[0].name, library[made!].variants[0].state, library[made!].values[0].value], ['Hero', 'Published', 'First'])
+  const { layout, contentData, expose } = value('list')
+  assert.deepEqual(layout['Umbraco.BlockList'][0], { contentKey: made, settingsKey: null, key: a, isExternalContent: true })
+  assert.deepEqual([contentData.map((d: any) => d.key), expose], [[b], shown(b)])
+})
+
+test('a block that Umbraco would not publish becomes a draft in the library, and the plan says so', async () => {
+  version = '19.0.0'
+  types[teaser]!.allowedInLibrary = true
+  problem = 'The image is missing'
+  assert.match((await umb('block', 'share', page, 'list', '1', '--name', 'Hero')).out, /as a draft\.\n.*The image is missing/s)
+  await saved('block', 'share', page, 'list', '1', '--name', 'Hero')
+  assert.equal(library[libraryIds()[0]!].variants[0].state, 'Draft')
+})
+
+test('a new library item goes to the recycle bin when the page is not saved', async () => {
+  version = '19.0.0'
+  types[teaser]!.allowedInLibrary = true
+  saves = 400
+  const result = await umb('block', 'share', page, 'list', '1', '--name', 'Hero', '--yes')
+  assert.equal(result.code, 1)
+  assert.ok(requests.some((r) => r.path === `element/${libraryIds()[0]}/move-to-recycle-bin`))
+  assert.match(result.err, /is in the recycle bin, because the page was not saved/)
+})
+
+test('unshare gives the page a copy and leaves the library item', async () => {
+  version = '19.0.0'
+  showPromo()
+  await saved('block', 'unshare', page, 'list', '1')
+  const { layout, contentData, expose } = value('list')
+  const [node] = layout['Umbraco.BlockList']
+  assert.deepEqual([node.key, node.isExternalContent], [id(41), false])
+  assert.notEqual(node.contentKey, promo)
+  assert.deepEqual(listed(), ['Promo', 'First', 'Second'])
+  assert.equal(contentData.at(-1).key, node.contentKey)
+  assert.deepEqual(expose.at(-1), { contentKey: node.contentKey, culture: null, segment: null })
+  assert.equal(library[promo].values[0].value, 'Promo')
+})
+
+test('in rich text the tag follows the block into the library and back', async () => {
+  version = '19.0.0'
+  types[teaser]!.allowedInLibrary = true
+  await saved('block', 'share', page, 'body', '1', '--name', 'Hero')
+  const [made] = libraryIds()
+  const placed = (content: string) => `<umb-rte-block data-key="${a}" data-content-key="${content}"></umb-rte-block>`
+  assert.equal(value('body').markup, `<p>One</p>${placed(made!)}<p>Two</p>`)
+  await saved('block', 'unshare', page, 'body', '1')
+  assert.equal(value('body').markup, `<p>One</p>${placed(value('body').blocks.contentData[0].key)}<p>Two</p>`)
+})
+
+test('a library block in a grid area without a key of its own gets one', async () => {
+  version = '19.0.0'
+  types[teaser]!.allowedInLibrary = true
+  const node = () => value('grid').layout['Umbraco.BlockGrid'][0].areas[0].items[0]
+  node().key = '00000000-0000-0000-0000-000000000000'
+  await saved('block', 'share', page, 'grid', '2', '--name', 'Hero')
+  assert.equal(node().key, inner)
+})
+
+test('a list for one language gives the library item that language', async () => {
+  version = '19.0.0'
+  languages = true
+  types[teaser]!.variesByCulture = true
+  types[teaser]!.allowedInLibrary = true
+  types.page.properties[0].variesByCulture = true
+  draft.variants = ['en-US', 'da-DK'].map((culture) => ({ name: culture, culture, segment: null, state: 'Draft' }))
+  draft.values[0].culture = 'da-DK'
+  await saved('block', 'share', page, 'list', '1', '--name', 'Hero', '--culture', 'da-DK')
+  const made = library[libraryIds()[0]!]
+  assert.deepEqual([made.variants.map((v: any) => v.culture), made.values.map((v: any) => [v.culture, v.value])], [['da-DK'], [['da-DK', 'First']]])
+  await saved('block', 'unshare', page, 'list', '1', '--culture', 'da-DK')
+  const copy = value('list').contentData.at(-1)
+  assert.deepEqual([copy.values.map((v: any) => [v.culture, v.value]), value('list').expose.at(-1).culture], [[[null, 'First']], null])
+  types.page.properties[0].variesByCulture = false
+})
+
+test('before Umbraco 19 a block cannot use the library', async () => {
+  types[teaser]!.allowedInLibrary = true
+  assert.match((await umb('block', 'share', page, 'list', '1', '--name', 'Hero', '--yes')).err, /from Umbraco 19 on, and this site runs 18\.4\.0/)
+  assert.match((await umb('block', 'add', page, 'list', promo, '--yes')).err, /from Umbraco 19 on/)
+  assert.equal(sent(), 0)
 })

@@ -88,6 +88,22 @@ Types can be named by alias.
   --all          print a long result instead of saving it to a file
 ```
 
+### history
+
+```umb title="umb help history"
+umb history <id or path> [version] [--culture da-DK] [--take 10]
+
+The versions of a page or a library element, the newest first, and what each one
+changed. With a number or an id it shows that version. On a page with several languages
+each one has its own history, so name one.
+
+  umb history /articles/first
+  umb history /articles/first 3
+  --json         JSON, also in a terminal
+  --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
+  --all          print a long result instead of saving it to a file
+```
+
 ### browse
 
 ```umb title="umb help browse"
@@ -180,12 +196,14 @@ Values
 
 ```umb title="umb help block"
 umb block list <id or path> <property>
-umb block add <id or path> <property> <type> alias=value ... [--before <block> | --after
-    <block> | --in <block>.<area>]
+umb block add <id or path> <property> <type or library id> alias=value ... [--before
+    <block> | --after <block> | --in <block>.<area>]
 umb block set <id or path> <property> <block> alias=value ...
 umb block move <id or path> <property> <block> --before <block> | --after <block> | --in
     <block>.<area>
 umb block remove <id or path> <property> <block>
+umb block share <id or path> <property> <block> --name <name> [--parent <folder id>]
+umb block unshare <id or path> <property> <block>
 
 Works on a block list, a block grid, a single block and the blocks in rich text. <block>
 is its number in the list, or its key. A new block goes last. Write settings as
@@ -195,6 +213,14 @@ settings.alias=value.
   umb block add /blocks sections heroBlock heading="Hello" --before 1
   umb block add /blocks grid heroBlock heading="Left side" --in 1.left
   umb block add /blocks sections.2.items teaserBlock heading="A list inside block 2"
+
+On Umbraco 19 a block can show an item from the library, the same one on many pages.
+"add" with the item's id shows it. "share" moves the content of a block to the library
+and shows it from there. "unshare" gives the block a copy of its own. "umb set <library
+id>" changes the item for every page.
+
+  umb block share /blocks sections 2 --name "Call us"
+  umb block add /articles/first sections <library id>
 
 Values
   title=Hello       text
@@ -212,6 +238,35 @@ Values
   --json         the plan and the result as JSON, without asking
   --publish      publish the page afterwards
   --culture      the language, on a page that has several
+```
+
+### type
+
+```umb title="umb help type"
+umb type create <alias> alias=<data type> ... [--name <name>] [--icon <icon>] [--parent
+    <folder id>]
+                [--element] [--library] [--at-root]
+umb type add <type> alias=<data type> ... [--tab <name>] [--group <name>]
+umb type allow <parent type> <type> ...
+
+"create" makes a document type, "add" gives a type more properties, and "allow" lets
+pages of one type be created below another. Name a data type as the backoffice does, or
+by id. "umb tree --kind data-type" lists them.
+
+  umb type create event heading=Textstring date="Date Picker" --required heading
+  umb type add article byline=Textstring --group Author
+  umb type allow home event
+
+  --tab, --group         where the new properties go. A new name makes a new one
+  --required a,b         these new properties must have a value
+  --per-culture a,b      these new properties vary by culture, and so does a new type
+  --element              a type for blocks
+  --library              its content can be in the library, on Umbraco 18 and later
+  --at-root              its pages can be at the top of the tree
+  --yes          do it without asking
+  --plan <id>    do what the plan with this id said, and stop if something changed since
+  --no-input     never ask, only show the plan
+  --json         the plan and the result as JSON, without asking
 ```
 
 ### publish
@@ -262,6 +317,22 @@ it too.
   --plan <id>  do what the plan with this id said, and stop if something changed since
   --no-input   never ask, only show the plan
   --json       the plan and the result as JSON, without asking
+```
+
+### rollback
+
+```umb title="umb help rollback"
+umb rollback <id or path> <version> [--culture da-DK] [--publish]
+
+Puts the content of an earlier version in the draft. "umb history" has the numbers. The
+plan shows what changes, also the values that all languages share, which go back too.
+
+  umb rollback /articles/first 3
+  --yes          do it without asking
+  --plan <id>    do what the plan with this id said, and stop if something changed since
+  --no-input     never ask, only show the plan
+  --json         the plan and the result as JSON, without asking
+  --publish      publish it afterwards
 ```
 
 ### trash

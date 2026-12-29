@@ -1,6 +1,6 @@
 ---
 title: Change content
-description: Set values, create pages, upload media and publish.
+description: Set values, create pages and types, publish, and go back to an earlier version.
 seo:
   image: /og/changing-content.png
 ---
@@ -43,9 +43,33 @@ A block goes by its number in the list, or by its key. A new block goes last unl
 
 In a grid, name the block and its area: `--in 1.left`. For a list inside a block, name the way to it: `sections.2.items`. Write a block's settings as `settings.alias=value`.
 
+### The library
+
+On Umbraco 19 a block can show an item from the library, the same one on many pages.
+
+```umb title="Terminal"
+umb block share /blocks sections 2 --name "Call us"
+umb block add /articles/first sections <library id>
+umb block unshare /blocks sections 2
+```
+
+`share` moves the content of a block to the library, and `unshare` gives the block a copy of its own. `umb set <library id>` changes the item on every page that shows it. The block's type must be allowed in the library.
+
 ## Publish
 
 Publishing takes the whole draft of a page. The plan for `umb publish`, and for `umb set --publish`, shows any earlier draft changes that go live with it.
+
+## History
+
+```umb title="Terminal"
+umb history /articles/first          # the versions, and what each one changed
+umb history /articles/first 3        # one of them
+umb rollback /articles/first 3
+```
+
+`rollback` puts the earlier content in the draft. Add `--publish` to make it live too. On a page with several languages, name one with `--culture`. Values that all languages share go back with it, and the plan says which.
+
+Umbraco keeps no versions of media.
 
 ## Pages and media
 
@@ -70,6 +94,14 @@ umb copy /articles/first /articles/ --below
 `--below` copies the pages below it too. The copy is a draft. Moving a live page changes its address at once.
 
 ## Types and templates
+
+```umb title="Terminal"
+umb type create event heading=Textstring date="Date Picker" --required heading
+umb type add article byline=Textstring --group Author
+umb type allow home event
+```
+
+Name a data type as the backoffice does. A tab or group that does not exist yet is made. `--element` makes a type for blocks, and `umb help type` has the rest.
 
 `umb get` and `umb set` also take a document type, data type, template or anything else that can be read and saved by id. Name the resource first:
 
