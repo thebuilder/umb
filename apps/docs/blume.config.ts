@@ -1,4 +1,4 @@
-import { docsTheme } from "@thebuilder/umbraco-docs";
+import { docsTheme, packageSoftware } from "@thebuilder/umbraco-docs";
 import { pageflock } from "@thebuilder/umbraco-docs/analytics";
 import { defineConfig } from "blume";
 import { vercel } from "blume/analytics";
@@ -17,7 +17,11 @@ export default defineConfig({
   },
   deployment: { site: cliPackage.links.docs },
   // The cards are drawn into public/og before the build.
-  seo: { og: { enabled: false } },
+  seo: {
+    og: { enabled: false },
+    // Tells search engines and AI agents what the package is, what it needs and where to get it.
+    software: packageSoftware(cliPackage),
+  },
   analytics: [vercel(), pageflock("umbraco-cli-thebuilder-dk")],
   integrations: [
     {
