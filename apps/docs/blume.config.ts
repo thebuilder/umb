@@ -1,5 +1,6 @@
 import { docsTheme, packageSoftware } from "@thebuilder/umbraco-docs";
 import { pageflock } from "@thebuilder/umbraco-docs/analytics";
+import { docsHeader } from "@thebuilder/umbraco-docs/header";
 import { defineConfig } from "blume";
 import { vercel } from "blume/analytics";
 import { umbLanguage } from "./umb-language";
@@ -19,11 +20,14 @@ export default defineConfig({
   // The cards are drawn into public/og before the build.
   seo: {
     og: { enabled: false },
+    // Paints the empty page dark in dark mode while the styles load, instead of white.
+    metatags: { "color-scheme": "light dark" },
     // Tells search engines and AI agents what the package is, what it needs and where to get it.
     software: packageSoftware(cliPackage),
   },
   analytics: [vercel(), pageflock("umbraco-cli-thebuilder-dk")],
   integrations: [
+    docsHeader(),
     {
       name: "umb-language",
       hooks: { "astro:config:setup": ({ updateConfig }) => void updateConfig({ markdown: { shikiConfig: { langs: [umbLanguage] } } }) },
