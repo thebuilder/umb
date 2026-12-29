@@ -1,6 +1,6 @@
 {
   "name": "@thebuilder/umbraco-cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Command line for the Umbraco Management and Delivery APIs, made for coding agents.",
   "keywords": [
     "umbraco",
