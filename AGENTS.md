@@ -6,7 +6,7 @@ A pnpm workspace with Turborepo. Run `pnpm verify` before you push.
 - `packages/browse`: `@thebuilder/umbraco-browse`, a terminal browser for people. `umb browse` starts it.
 - `apps/docs`: the docs site, built with `@thebuilder/umbraco-docs` and Blume.
 
-A change to a package needs a changeset (`pnpm changeset`). No em dashes, no marketing words. No Claude
+A change to a package needs a changeset (`pnpm changeset`). Both packages always get the same version. No em dashes, no marketing words. No Claude
 co-author trailers in commits or pull requests.
 
 ## packages/cli

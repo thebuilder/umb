@@ -9,7 +9,7 @@
 ### Patch Changes
 
 - Updated dependencies
-  - @thebuilder/umbraco-cli@0.1.3
+  - @thebuilder/umbraco-cli@0.2.0
 
 ## 0.1.1
 
