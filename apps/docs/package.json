@@ -16,7 +16,7 @@
     "generate:reference": "node scripts/generate-reference.mjs"
   },
   "dependencies": {
-    "@thebuilder/umbraco-docs": "^1.10.0",
+    "@thebuilder/umbraco-docs": "^1.13.0",
     "blume": "^2.2.7",
     "vgpu": "^0.6.0"
   },
