@@ -20,7 +20,7 @@ values[title].value
   - "Harbour mornings"
   + "Harbour evenings"
 
-Nothing is changed yet. To do it, add: --yes --plan baa97e3c
+Nothing is changed yet. To do it, add: --plan baa97e3c
 ```
 
 The agent runs it again with that id. If someone edited the page in between, the id no longer fits and nothing is changed.
@@ -35,7 +35,7 @@ Two things decide it: the permissions of the API user in Umbraco, and the site's
 
 ## Output
 
-Lists are compact text. `umb get`, `umb call` and `umb delivery` give JSON, and `--json` gives it from every command that reads. `--pick items.id,items.name` keeps only some fields. A result that is too long for an agent's shell is saved to a file, and the command prints its path and shape.
+Lists are compact text. `umb get`, `umb api` and `umb delivery` give JSON, and `--json` gives it from every command that reads. `--pick items.id,items.name` keeps only some fields. A result that is too long for an agent's shell is saved to a file, and the command prints its path and shape.
 
 ## The first thing to try
 

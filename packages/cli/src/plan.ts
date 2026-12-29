@@ -41,8 +41,8 @@ const fingerprint = (client: Client, plan: Plan) =>
     .slice(0, 8)
 
 /**
- * Shows a write, and sends it only with --yes, or when a person at the terminal says yes. The plan's id covers the site and the
- * whole request, so `--yes --plan <id>` fails on another site, and when the content changed after somebody looked at the plan.
+ * Shows a write, and sends it only with --yes or --plan, or when a person at the terminal says yes. The plan's id covers the site and the
+ * whole request, so `--plan <id>` fails on another site, and when the content changed after somebody looked at the plan.
  */
 export async function apply(client: Client, plan: Plan, options: WriteOptions): Promise<Reply | undefined> {
   client.assertAccess(plan.method, plan.path)
@@ -52,7 +52,7 @@ export async function apply(client: Client, plan: Plan, options: WriteOptions): 
     return client.request(plan.method, plan.path, plan.options)
   }
   if (options.plan !== undefined && options.plan !== id) {
-    throw new PlanChanged(`The plan is now ${id}, not ${options.plan}. Something changed since. Run it without --yes and look again.`)
+    throw new PlanChanged(`The plan is now ${id}, not ${options.plan}. Something changed since. Run it without --plan and look again.`)
   }
   if (!options.yes) {
     if (options.show) return void options.show(plan, id)
@@ -62,7 +62,7 @@ export async function apply(client: Client, plan: Plan, options: WriteOptions): 
       console.log(dim('Nothing is changed.'))
       return undefined
     }
-    console.log(`Nothing is changed yet. To do it, add: --yes --plan ${id}`)
+    console.log(`Nothing is changed yet. To do it, add: --plan ${id}`)
     return undefined
   }
   return send()

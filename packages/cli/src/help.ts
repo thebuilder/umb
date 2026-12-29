@@ -6,12 +6,13 @@ Read
   schema [type]          the content model
   find <text>            search by name
   tree [id]              the content tree
-  get <id or path>       one item
+  get <id or path>       one item, or a type
   delivery [path]        what the frontend gets
   browse                 look around on one screen
+  open [id or path]      show it in your browser
 
 Write
-  set <id> alias=value   change an item
+  set <id> alias=value   change an item, or a type
   create <type>          add an item
   block <action> <id>    blocks on a page
   publish <id>           make the draft live
@@ -20,16 +21,16 @@ Write
   copy <id> <parent>     copy it
   trash <id>             move to the recycle bin
   upload <file>          add a media item
-  edit <resource> <id>   change a type or template
 
 Any other operation
   api [words]            search what the site has
-  call <operation>       run one
+  api <operation>        run one
 
 Set up
   login [address]        save an API user
   use [site]             switch site, for you only
   logout                 forget the API user
+  doctor                 find what is wrong
   access <level>         limit what agents may do
   skill                  print the agent skill
 
@@ -47,7 +48,7 @@ const values = `Values
     one place inside a value`
 
 const writes = `  --yes          do it without asking
-  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --plan <id>    do what the plan with this id said, and stop if something changed since
   --no-input     never ask, only show the plan`
 
 const output = `  --json         JSON, also in a terminal
@@ -106,6 +107,7 @@ ${output}`,
   umb tree --kind document-type
 ${output}`,
   get: `umb get <id or path> [--culture da-DK] [--raw] [--pick ...]
+umb get <resource> <id> [--pick ...]
 
 Takes an id, a path on the site such as /articles/first, or an address copied from the backoffice.
 Shows the draft: a summary in a terminal, else JSON in the notation "umb set" takes. --raw is the
@@ -113,8 +115,14 @@ Management API's own response.
 
   umb get /articles/first
   umb get <id> --json --pick name,values.title
+
+With a resource it shows a type or anything else with an id, such as data-type, template, dictionary or webhook.
+Types can be named by alias.
+
+  umb get document-type article
 ${output}`,
   set: `umb set <id or path> alias=value ... [--culture da-DK] [--name "New name"] [--publish]
+umb set <resource> <id> path=value ... [--add path:=json] [--unset path]
 
 Changes these values and leaves the rest as they are. A path finds a published page. Use the id for a
 draft.
@@ -124,7 +132,16 @@ draft.
 ${values}
 
 ${writes}
-  --publish      publish the changed cultures afterwards, with any earlier draft changes in them`,
+  --publish      publish the changed cultures afterwards, with any earlier draft changes in them
+
+With a resource it changes a type or anything else that can be read and saved by id, such as data-type, template,
+dictionary or webhook. The fields are those of "umb get <resource> <id>", and the rest stays as it is. Types can be
+named by alias.
+
+  umb set document-type article 'properties[alias=title].name=Heading'
+  umb set data-type <id> --add 'values:={"alias":"maxChars","value":80}'
+
+Write a key that holds a dot as ["Umbraco.BlockList"].`,
   create: `umb create <type alias> --parent <id, path or root> --name <name> alias=value ... [--culture en-US] [--publish] [--kind document|element|media]
 
   umb create article --parent /articles/ --name "Second" title="Second"
@@ -178,17 +195,6 @@ ${writes}`,
 
 Creates a media item. The media type follows from the file extension unless --type names one.
 ${writes}`,
-  edit: `umb edit <resource> <id> [path=value ...] [--add path:=json] [--unset path]
-
-Reads the entity, changes these fields and saves all of it, because Umbraco's PUT replaces the whole
-entity. Works for data-type, document-type, template, dictionary, webhook and every other resource that
-can be read and saved by id. Types can be named by alias.
-
-  umb edit document-type article 'properties[alias=title].name=Heading'
-  umb edit data-type <id> --add 'values:={"alias":"maxChars","value":80}'
-
-Write a key that holds a dot as ["Umbraco.BlockList"].
-${writes}`,
   delivery: `umb delivery [path or id] [--media] [--culture da-DK] [--expand ...] [--fields ...] [--preview] [--start-item ...]
 umb delivery [--fetch ...] [--filter ...] [--sort ...] [--take 10] [--skip 0]
 
@@ -197,21 +203,31 @@ What the Delivery API returns, for one item or a query.
 ${output}`,
   api: `umb api
 umb api <words> [--take 20]
-umb api <operation id> [--response]
+umb api <operation id> --help [--response]
+umb api <operation id> name=value ... [--body <json, file or ->]
+umb api <METHOD> </umbraco/... path> [name=value ...] [--body ...]
 
-Lists the operation groups, searches the operations, or shows one with its parameters and body. The list
+Lists the operation groups, searches the operations, explains one with its parameters and body, or runs it. The list
 comes from the site, so it fits its version and includes APIs from packages. --refresh reads it again.
 
   umb api redirect
-  umb api PutDocumentById
-${output}`,
-  call: `umb call <operation id> name=value ... [--body <json, file or ->]
-umb call <METHOD> </umbraco/... path> [name=value ...] [--body ...]
+  umb api GetRedirectManagement take=5
+  umb api PutDocumentById --help
 
-Calls any operation. Path, query and header parameters go by name. Repeat a name for a list.
-
-  umb call GetRedirectManagement take=5
+Path, query and header parameters go by name. Repeat a name for a list.
 ${writes}
+${output}`,
+  open: `umb open [id or path] [--published] [--culture da-DK]
+
+Opens the item in the backoffice, or the backoffice itself. --published opens the page as visitors see it. An agent
+gets the address, and nothing opens.
+
+  umb open /articles/first
+  umb open /articles/first --published`,
+  doctor: `umb doctor [--site <name>]
+
+Checks umb.json, the site, your sign-in, the APIs, the installed versions and the agent skill, and says how to fix what is wrong. It
+changes nothing on the site, and ends with exit code 1 when there is a problem.
 ${output}`,
   browse: `umb browse [--site live]
 

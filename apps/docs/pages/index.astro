@@ -28,8 +28,8 @@ const examples = [
 ];
 
 const anything = `umb api redirect
-umb call GetRedirectManagement take=5
-umb edit document-type article 'properties[alias=title].name=Heading'`;
+umb api GetRedirectManagement take=5
+umb set document-type article 'properties[alias=title].name=Heading'`;
 
 // The language name is what gives a block its header bar, and the other blocks here have none.
 const noHeader = { root: (node) => void delete node.children[0].properties.dataLanguage };
@@ -89,7 +89,7 @@ npx skills add thebuilder/umbraco-cli`;
       <div class="row__copy reveal">
         <span class="rule" aria-hidden="true"></span>
         <h2 id="plan-title">Agents show the change first</h2>
-        <p>Without <code>--yes</code>, a command that writes prints the change and stops. Run it again with the plan's id to make that change. It fails if the content was edited in between.</p>
+        <p>A command that writes prints the change and stops. Run it again with the plan's id to make that change. It fails if the content was edited in between.</p>
         <a class="text-link" href="/agents">Use it with an agent <span aria-hidden="true">→</span></a>
       </div>
       <div class="code-preview reveal" style="--i: 1"><div class="prose max-w-none"><Code lang={umbLanguage} code={transcripts.agent} themes={config.codeThemes} defaultColor={false} transformers={[noHeader]} /></div></div>
@@ -99,7 +99,7 @@ npx skills add thebuilder/umbraco-cli`;
       <div class="row__copy reveal">
         <span class="rule" aria-hidden="true"></span>
         <h2 id="api-title">Every operation your site has</h2>
-        <p>The commands cover everyday content work. For the rest, <code>umb api</code> searches the site's own API documents, including the packages you installed, and <code>umb call</code> runs what it finds.</p>
+        <p>The commands cover everyday content work. For the rest, <code>umb api</code> searches the site's own API documents, including the packages you installed, and runs what it finds.</p>
         <a class="text-link" href="/any-operation">Call any operation <span aria-hidden="true">→</span></a>
       </div>
       <div class="code-preview reveal" style="--i: 1"><div class="prose max-w-none"><Code lang={umbLanguage} code={anything} themes={config.codeThemes} defaultColor={false} transformers={[noHeader]} /></div></div>

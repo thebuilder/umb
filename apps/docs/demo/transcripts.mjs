@@ -50,7 +50,7 @@ export async function transcripts() {
     for (const command of first) screen += `$ ${escape(command)}\n${toHtml(await run(command))}`
     const change = first.at(-1)
     const plan = await run(change, false)
-    const go = `${change} --yes --plan ${/--plan (\w+)/.exec(plan)[1]}`
+    const go = `${change} --plan ${/--plan (\w+)/.exec(plan)[1]}`
     return { screen: local(screen), agent: local(`$ ${change}\n${plan}\n$ ${go}\n${await run(go, false)}`).trimEnd() }
   } finally {
     server.close()

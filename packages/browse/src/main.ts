@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { spawn, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import { chooseSite, CliError, Client, loadCatalog, projectSites, resolveSite, type Site as Address } from '@thebuilder/umbraco-cli'
+import { chooseSite, CliError, Client, loadCatalog, openUrl, projectSites, resolveSite, type Site as Address } from '@thebuilder/umbraco-cli'
 import { runApp } from 'tui'
 import { createBrowser } from './app.ts'
 import { Site } from './site.ts'
@@ -12,17 +12,6 @@ const usage = `umb-browse [--site <name or address>]
 Browse an Umbraco site in the terminal: the content tree, pages, media and search. Change simple values
 and publish, if your access level allows it.
 It uses the site and sign-in of the umb command. Sign in with "npx @thebuilder/umbraco-cli login <address>".`
-
-/** Opens a page in the person's browser. False when there is none, for example over SSH. */
-function openUrl(url: string): Promise<boolean> {
-  const [command, args] = { darwin: ['open', [url]] as const, win32: ['rundll32', ['url.dll,FileProtocolHandler', url]] as const }[process.platform as string] ?? (['xdg-open', [url]] as const)
-  return new Promise((resolve) => {
-    const child = spawn(command, args, { stdio: 'ignore', detached: true })
-    child.on('error', () => resolve(false))
-    child.on('exit', (code) => resolve(code === 0))
-    child.unref()
-  })
-}
 
 /** macOS's own terminal ignores the terminal's way to copy. Over SSH only that way reaches the person. */
 const copy = (text: string) => process.platform === 'darwin' && !process.env.SSH_CONNECTION && spawnSync('pbcopy', { input: text }).status === 0

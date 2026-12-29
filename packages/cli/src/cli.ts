@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { parseAccess } from './access.ts'
-import { call, describeApi, edit } from './api.ts'
+import { api, getResource, setResource } from './api.ts'
 import { block, blockUsage, isAction } from './blocks.ts'
 import { loadCatalog } from './catalog.ts'
 import { Client } from './client.ts'
@@ -12,13 +12,16 @@ import { chooseSite, use } from './choose.ts'
 import { saveCredentials } from './config.ts'
 import * as content from './content.ts'
 import { shortForm } from './check.ts'
-import { CliError } from './errors.ts'
+import { doctor } from './doctor.ts'
+import { CliError, Exit } from './errors.ts'
 import { nearest } from './values.ts'
 import { help, topics } from './help.ts'
 import { login, setAccess } from './login.ts'
+import { open } from './open.ts'
 import { print } from './output.ts'
 import { Model, type TypeKind, valueSchemas } from './schema.ts'
 import { bold, clean, cleanAll, columns, dim, fit, red } from './style.ts'
+import { checkForUpdate, updateNotice } from './update.ts'
 
 const flags = {
   site: { type: 'string', short: 's' },
@@ -57,6 +60,7 @@ const flags = {
   after: { type: 'string' },
   in: { type: 'string' },
   below: { type: 'boolean' },
+  published: { type: 'boolean' },
 } as const
 
 type Flag = keyof typeof flags
@@ -70,15 +74,16 @@ const accepted: Record<string, Flag[]> = {
   logout: [],
   access: [],
   status: [...output, 'refresh'],
+  doctor: [...output],
+  open: ['published', 'culture'],
   skill: [],
   browse: [],
-  api: [...output, 'response', 'take', 'refresh'],
-  call: [...write, ...output, 'body', 'refresh'],
+  api: [...write, ...output, 'body', 'response', 'take', 'refresh'],
   schema: [...output, 'media'],
   find: [...output, 'kind', 'take'],
   tree: [...output, 'media', 'kind', 'depth', 'take'],
   get: [...output, 'raw', 'culture'],
-  set: [...write, 'culture', 'name', 'publish'],
+  set: [...write, 'culture', 'name', 'publish', 'add', 'unset'],
   create: [...write, 'culture', 'name', 'publish', 'parent', 'kind'],
   publish: [...write, 'culture'],
   unpublish: [...write, 'culture'],
@@ -87,12 +92,17 @@ const accepted: Record<string, Flag[]> = {
   move: [...write],
   copy: [...write, 'below'],
   upload: [...write, 'name', 'parent', 'type'],
-  edit: [...write, 'add', 'unset'],
   delivery: [...output, 'media', 'preview', 'fetch', 'filter', 'sort', 'take', 'skip', 'expand', 'fields', 'culture', 'start-item'],
 }
 
 /** How many arguments a command reads. Without a number it takes any. */
-const most: Record<string, number> = { login: 1, use: 1, logout: 0, access: 1, status: 0, skill: 0, browse: 0, tree: 1, get: 1, publish: 1, unpublish: 1, trash: 1, move: 2, copy: 2, delivery: 1 }
+const most: Record<string, number> = { login: 1, use: 1, logout: 0, access: 1, status: 0, doctor: 0, open: 1, skill: 0, browse: 0, tree: 1, get: 2, publish: 1, unpublish: 1, trash: 1, move: 2, copy: 2, delivery: 1 }
+
+/** What a command became. An older skill or script gets the new name. */
+const renamed: Record<string, string> = {
+  edit: '"umb edit" is "umb set" now, with the same arguments: umb set <resource> <id> path=value',
+  call: '"umb call" is "umb api" now, with the same arguments: umb api <operation id> name=value',
+}
 
 function parse(argv: string[]) {
   let parsed
@@ -126,37 +136,49 @@ function need(value: string | undefined, usage: string): string {
 
 const packageFile = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url))
 
+const skill = () => readFileSync(packageFile('skills/umbraco-cli/SKILL.md'), 'utf8')
+const version = (): string => JSON.parse(readFileSync(packageFile('package.json'), 'utf8')).version
+
 /** The browser is a package of its own, so an agent's install stays small. */
-function browse(site: string | undefined) {
-  let path = ''
+function browsePackage(): { path: string; version: string } | undefined {
   try {
-    path = fileURLToPath(new URL('dist/main.js', import.meta.resolve('@thebuilder/umbraco-browse/package.json')))
+    const file = fileURLToPath(import.meta.resolve('@thebuilder/umbraco-browse/package.json'))
+    const path = fileURLToPath(new URL('dist/main.js', pathToFileURL(file)))
+    return existsSync(path) ? { path, version: JSON.parse(readFileSync(file, 'utf8')).version } : undefined
   } catch {
-    // Not installed.
+    return undefined
   }
-  if (!existsSync(path)) {
+}
+
+function browse(site: string | undefined) {
+  const found = browsePackage()
+  if (!found) {
     throw new CliError(`"umb browse" is a separate package, for a person at a terminal. Start it with "npx @thebuilder/umbraco-browse${site ? ` --site ${site}` : ''}", or install it next to umb: npm install --global @thebuilder/umbraco-browse`)
   }
-  process.exitCode = spawnSync(process.execPath, [path, ...(site ? ['--site', site] : [])], { stdio: 'inherit' }).status ?? 1
+  process.exitCode = spawnSync(process.execPath, [found.path, ...(site ? ['--site', site] : [])], { stdio: 'inherit' }).status ?? 1
 }
 
 async function run(argv: string[]) {
   const { values: o, positionals } = parse(argv)
   const [command, ...args] = positionals
-  if (o.version) return console.log(JSON.parse(readFileSync(packageFile('package.json'), 'utf8')).version)
+  if (o.version) return console.log(version())
   const topic = command === 'help' ? args[0] : command
+  if (topic && renamed[topic]) throw new CliError(renamed[topic])
   if (topic && !accepted[topic]) throw new CliError(`Unknown command "${topic}".${suggest(topic, topics)} Run "umb help" for the list.`)
-  if (!command || command === 'help' || o.help) return console.log(fit(help(topic)))
+  // The site knows its operations, so their help comes from there.
+  const operationHelp = command === 'api' && o.help && args.length > 0
+  if (!command || command === 'help' || (o.help && !operationHelp)) return console.log(fit(help(topic)))
   const allowed = accepted[command]!
-  const wrong = (Object.keys(o) as Flag[]).find((f) => f !== 'site' && !allowed.includes(f))
+  const wrong = (Object.keys(o) as Flag[]).find((f) => f !== 'site' && f !== 'help' && !allowed.includes(f))
   if (wrong) throw new CliError(`"umb ${command}" does not take --${wrong}.${allowed.length ? ` It takes: ${allowed.map((f) => `--${f}`).join(', ')}.` : ''} "umb help ${command}" explains them.`)
   const extra = args[most[command] ?? Infinity]
   if (extra !== undefined) throw new CliError(`"umb ${command}" does not know what to do with "${extra}".`)
 
   if (command === 'login') return void (await login(args[0], o.name))
   if (command === 'use') return use(args[0] ?? o.site)
-  if (command === 'skill') return console.log(readFileSync(packageFile('skills/umbraco-cli/SKILL.md'), 'utf8'))
+  if (command === 'skill') return console.log(skill())
   if (command === 'browse') return browse(o.site)
+  if (command === 'doctor') return doctor(o.site, { version: version(), browse: browsePackage()?.version, skill: skill() }, o)
 
   const site = await chooseSite(o.site, { noInput: o['no-input'] })
   if (site.switched) console.error(dim(`Using ${clean(site.name)} (${site.origin})`))
@@ -169,8 +191,11 @@ async function run(argv: string[]) {
 
   const client = new Client(site)
   const take = count(o.take, 'take')
-  const options = { yes: o.yes, noInput: o['no-input'], plan: o.plan, culture: o.culture, name: o.name, publish: o.publish, parent: o.parent, type: o.type }
+  // The id of a plan says that somebody saw it, so it needs no --yes.
+  const go = { yes: o.yes || o.plan !== undefined, noInput: o['no-input'], plan: o.plan }
+  const options = { ...go, culture: o.culture, name: o.name, publish: o.publish, parent: o.parent, type: o.type }
 
+  if (command === 'open' && !args[0]) return open(client, undefined, o)
   if (command === 'delivery') {
     const shared = { culture: o.culture, startItem: o['start-item'], preview: o.preview, media: o.media, expand: o.expand, fields: o.fields }
     const listOnly = (['fetch', 'filter', 'sort', 'take', 'skip'] as const).find((f) => o[f] !== undefined)
@@ -192,6 +217,23 @@ async function run(argv: string[]) {
     const result = await content.tree(client, kind, parent, count(o.depth, 'depth') ?? 2, take ?? 50)
     if (!result.items.length) console.error('Nothing here.')
     return print(result, o, () => content.renderTree(cleanAll(result)))
+  }
+
+  // "umb get document-type article": two words without a value name a resource and which one. Content needs only its id or path.
+  let resource: string | undefined
+  let kinds: content.Kind[] | undefined
+  if ((command === 'get' || command === 'set') && /^[a-z][a-z-]*$/.test(args[0] ?? '') && args[1] && !args[1].includes('=')) {
+    const word = args[0]!
+    const kind = content.kinds.find((k) => k === word)
+    if (kind) {
+      kinds = [kind]
+      args.shift()
+    } else resource = word
+  }
+  if (command === 'get' && !resource && args[1]) throw new CliError(`"umb get" does not know what to do with "${args[1]}".`)
+  const reject = (verb: string, what: string, names: Flag[]) => {
+    const flag = names.find((n) => o[n] !== undefined)
+    if (flag) throw new CliError(`"umb ${verb} ${what}" does not take --${flag}. That is for content.`)
   }
 
   const catalog = await loadCatalog(client, o.refresh)
@@ -226,11 +268,7 @@ async function run(argv: string[]) {
       )
     }
     case 'api':
-      return describeApi(catalog, args, { ...o, take })
-    case 'call':
-      return call(client, catalog, args, { ...o, noInput: o['no-input'] })
-    case 'edit':
-      return edit(client, catalog, need(args[0], 'edit <resource> <id> path=value ...'), need(args[1], 'edit <resource> <id> path=value ...'), args.slice(2), { ...o, noInput: o['no-input'] })
+      return api(client, catalog, args, { ...o, ...go, take })
     case 'schema': {
       const kind: TypeKind = o.media ? 'media-type' : 'document-type'
       const model = await Model.load(client, catalog, kind)
@@ -254,13 +292,24 @@ async function run(argv: string[]) {
       return print(found, o, () => content.renderFound(cleanAll(found)))
     }
     case 'get': {
-      const target = await locate()
+      if (resource) {
+        reject('get', resource, ['culture', 'raw'])
+        return getResource(client, catalog, resource, args[1]!, o)
+      }
+      const target = await locate(kinds)
       if (o.raw) return print(target.item, o)
       const item = await content.summarize(client, target)
       return print(item, o, process.stdout.isTTY ? () => content.renderItem(client, cleanAll(item)) : undefined)
     }
+    case 'open':
+      return open(client, await locate(), o)
     case 'set':
-      return content.set(client, catalog, await locate(), args.slice(1), options)
+      if (resource) {
+        reject('set', resource, ['culture', 'name', 'publish'])
+        return setResource(client, catalog, resource, args[1]!, args.slice(2), { ...go, add: o.add, unset: o.unset })
+      }
+      if (o.add || o.unset) throw new CliError('--add and --unset are for a resource such as document-type: umb set document-type article --add ... For content, use alias=value, and "umb block" for blocks.')
+      return content.set(client, catalog, await locate(kinds), args.slice(1), options)
     case 'create':
       if (o.kind && !content.kinds.includes(o.kind as content.Kind)) throw new CliError(`--kind takes ${content.kinds.join(', ')}.`)
       return content.create(client, catalog, need(args[0], 'create <type> --parent <id> --name <name> alias=value ...'), args.slice(1), { ...options, kind: o.kind as content.Kind | undefined })
@@ -291,16 +340,31 @@ process.stdout.on('error', (error: NodeJS.ErrnoException) => {
   throw error
 })
 
-try {
-  await run(process.argv.slice(2))
-} catch (error) {
-  if (error instanceof CliError) {
-    const [first, ...rest] = error.message.split('\n')
-    console.error([red(first!), ...rest].join('\n'))
-    process.exitCode = error.exitCode
-  } else {
-    console.error((error as Error).stack ?? error)
-    console.error('\nThis is a bug in umb. Please report it with the lines above: https://github.com/thebuilder/umbraco-cli/issues')
-    process.exitCode = 70
-  }
+/** The error as data, for a program that asked for JSON. Commands in quotes in the message are what to run next. */
+function errorJson(error: CliError) {
+  const [first, ...details] = error.message.split('\n')
+  const next = [...error.message.matchAll(/"(umb [^"]+)"/g)].map((m) => m[1])
+  const code = Object.entries(Exit).find(([, exit]) => exit === error.exitCode)?.[0]
+  return JSON.stringify({ error: { code, exitCode: error.exitCode, message: first, ...(details.length ? { details } : {}), ...(next.length ? { next } : {}) } })
 }
+
+async function main(argv: string[]) {
+  try {
+    await run(argv)
+  } catch (error) {
+    if (error instanceof CliError) {
+      const [first, ...rest] = error.message.split('\n')
+      if (argv.includes('--json')) console.log(errorJson(error))
+      else console.error([red(first!), ...rest].join('\n'))
+      process.exitCode = error.exitCode
+    } else {
+      console.error((error as Error).stack ?? error)
+      console.error('\nThis is a bug in umb. Please report it with the lines above: https://github.com/thebuilder/umbraco-cli/issues')
+      process.exitCode = 70
+    }
+  }
+  updateNotice(version(), () => browsePackage() !== undefined)
+}
+
+// The notice about a new version starts umb again in the background to ask npm.
+await (process.env.UMB_CHECK_UPDATE ? checkForUpdate() : main(process.argv.slice(2)))

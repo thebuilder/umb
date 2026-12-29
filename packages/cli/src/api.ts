@@ -14,11 +14,11 @@ const isJson = (type: string | undefined) => type !== undefined && /[/+]json$/.t
 const shortPath = (path: string) => path.replace(/^\/umbraco\/(management|delivery)\/api/, '')
 const listed = (o: Operation) => ({ id: o.id, method: o.method, path: o.path, summary: o.summary })
 
-/** `umb api`: the groups, a search, or one operation in full. */
-export function describeApi(catalog: Catalog, words: string[], options: OutputOptions & { response?: boolean; take?: number }) {
+/** The groups, a search, or one operation in full. */
+function describeApi(catalog: Catalog, words: string[], options: OutputOptions & { response?: boolean; take?: number }) {
   if (!words.length) {
     const groups = catalog.tags.map((group) => ({ group, operations: catalog.operations.filter((o) => `${o.api}/${o.tag}` === group).length }))
-    return print({ source: catalog.source, groups }, options, () => [`${catalog.operations.length} operations, from ${catalog.source}.`, groups.map((g) => `${g.group} (${g.operations})`).join(', '), '', 'Search with "umb api <words>". See one with "umb api <operation id>".'].join('\n'))
+    return print({ source: catalog.source, groups }, options, () => [`${catalog.operations.length} operations, from ${catalog.source}.`, groups.map((g) => `${g.group} (${g.operations})`).join(', '), '', 'Search with "umb api <words>". See one with "umb api <operation id> --help".'].join('\n'))
   }
   const text = words.join(' ')
   const exact = words.length === 1 ? catalog.find(text) : undefined
@@ -40,17 +40,28 @@ function describeOperation(catalog: Catalog, o: Operation, response?: boolean): 
   if (o.body) lines.push(o.body.type === 'application/json' ? 'Body:' : isJson(o.body.type) ? `Body (${o.body.type}):` : `Body (${o.body.type}, pass fields as name=value and files as name=@path):`, `  ${catalog.shape(o.api, o.body.schema)}`)
   if (response && o.response) lines.push('Response:', `  ${catalog.shape(o.api, o.response)}`)
   const sample = o.parameters.filter((p) => p.required).map((p) => ` ${p.name}=...`).join('')
-  lines.push(`Call: umb call ${o.id}${sample}${isJson(o.body?.type) ? " --body '{...}'" : ''}`)
+  lines.push(`Run it: umb api ${o.id}${sample}${isJson(o.body?.type) ? " --body '{...}'" : ''}`)
   return lines.join('\n')
 }
 
+const isMethod = (word: string) => /^(get|head|post|put|patch|delete)$/i.test(word)
 const readBody = (body: string) => parseJson(/^\s*[[{]/.test(body) ? body : readInput(body.replace(/^@/, '')), '--body')
 
-/** `umb call`: any operation, by its id or as a method and a path. */
-export async function call(client: Client, catalog: Catalog, args: string[], options: WriteOptions & OutputOptions & { body?: string }) {
+/** `umb api`: runs an operation when the words name one, and searches otherwise. */
+export function api(client: Client, catalog: Catalog, args: string[], options: WriteOptions & OutputOptions & { body?: string; response?: boolean; take?: number; help?: boolean }) {
+  const [first = '', second = ''] = args
+  const raw = isMethod(first) && second.startsWith('/')
+  const names = raw || catalog.find(first) !== undefined || options.body !== undefined || args.slice(1).some((a) => a.includes('='))
+  if (!names || options.help || options.response) return describeApi(catalog, args, options)
+  if (options.take !== undefined) throw new CliError(`--take is for a search. For the operation, write take=${options.take}.`)
+  return call(client, catalog, args, options)
+}
+
+/** Any operation, by its id or as a method and a path. */
+async function call(client: Client, catalog: Catalog, args: string[], options: WriteOptions & OutputOptions & { body?: string }) {
   const [first, ...others] = args
-  if (!first) throw new CliError('Name an operation: umb call <operation id> [name=value ...]. Find it with "umb api <words>".')
-  const raw = /^(get|head|post|put|patch|delete)$/i.test(first) ? first.toUpperCase() : undefined
+  if (!first) throw new CliError('Name an operation: umb api <operation id> [name=value ...]. Find it with "umb api <words>".')
+  const raw = isMethod(first) ? first.toUpperCase() : undefined
   const operation = raw ? undefined : catalog.need(first)
   const method = raw ?? operation!.method
   let path = raw ? (others.shift() ?? '') : operation!.path
@@ -85,7 +96,7 @@ export async function call(client: Client, catalog: Catalog, args: string[], opt
     }
   }
   const missing = operation?.parameters.filter((p) => (p.in === 'path' ? path.includes(`{${p.name}}`) : p.in === 'query' && p.required && !query[p.name])) ?? []
-  if (missing.length) throw new CliError(`${operation!.id} needs ${missing.map((p) => `${p.name}=...`).join(' ')}`)
+  if (missing.length) throw new CliError(`${operation!.id} needs ${missing.map((p) => `${p.name}=...`).join(' ')}. "umb api ${operation!.id} --help" explains them.`)
 
   const json = options.body === undefined ? undefined : readBody(options.body)
   if (isJson(operation?.body?.type) && json === undefined && catalog.resolve(operation!.api, operation!.body!.schema).required?.length) {
@@ -120,21 +131,32 @@ function pair(catalog: Catalog, resource: string): { get: Operation; put: Operat
   const put = of('PUT', path(resource))
   if (get && put) return { get, put }
   const names = catalog.operations.filter((o) => o.method === 'PUT' && of('GET', o.path)).map((o) => /\/v1\/([^{]+)\/\{id\}$/.exec(o.path)?.[1])
-  throw new CliError(`Cannot edit "${resource}". Use one of: ${[...new Set(names.filter(Boolean))].join(', ')}.`)
+  throw new CliError(`There is no resource "${resource}" to read and change. Use one of: ${[...new Set(names.filter(Boolean))].join(', ')}.`)
 }
 
-/**
- * `umb edit`: changes a few fields of anything with a GET and a PUT. Umbraco's PUT replaces the whole
- * entity, so this reads it, keeps what PUT accepts, applies the changes and sends all of it back.
- */
-export async function edit(client: Client, catalog: Catalog, resource: string, reference: string, args: string[], options: WriteOptions & { add?: string[]; unset?: string[] }) {
+/** Where one entity is. Types can be named by alias. */
+async function resourceAt(client: Client, catalog: Catalog, resource: string, reference: string) {
   const { get, put } = pair(catalog, resource)
   let id = reference
   if (!/^[0-9a-f-]{36}$/i.test(id)) {
     if (resource !== 'document-type' && resource !== 'media-type' && resource !== 'member-type') throw new CliError(`Pass the id. "umb find ${reference}" shows it.`)
     id = (await Model.load(client, catalog, resource)).find(reference).id
   }
-  const path = get.path.replace('{id}', id)
+  return { path: get.path.replace('{id}', id), id, put }
+}
+
+/** `umb get <resource>`: the entity, in the fields that `umb set <resource>` takes. */
+export async function getResource(client: Client, catalog: Catalog, resource: string, reference: string, options: OutputOptions) {
+  const { path } = await resourceAt(client, catalog, resource, reference)
+  print((await client.request('GET', path)).data, options)
+}
+
+/**
+ * `umb set <resource>`: changes a few fields of anything with a GET and a PUT. Umbraco's PUT replaces the whole
+ * entity, so this reads it, keeps what PUT accepts, applies the changes and sends all of it back.
+ */
+export async function setResource(client: Client, catalog: Catalog, resource: string, reference: string, args: string[], options: WriteOptions & { add?: string[]; unset?: string[] }) {
+  const { path, id, put } = await resourceAt(client, catalog, resource, reference)
   const current = (await client.request('GET', path)).data
   const before = catalog.project(put.api, put.body?.schema, current)
   const after = structuredClone(before)
@@ -145,7 +167,7 @@ export async function edit(client: Client, catalog: Catalog, resource: string, r
   if (unknown.length) throw new CliError(`${resource} has no ${unknown.join(', ')}. It has: ${Object.keys(before).join(', ')}.`)
   const kept = catalog.project(put.api, put.body?.schema, after)
   const dropped = diff(kept, after).filter((line) => !line.startsWith('  '))
-  if (dropped.length) throw new CliError(`${resource} has no ${dropped.join(', ')}. "umb api ${put.id}" shows its fields.`)
+  if (dropped.length) throw new CliError(`${resource} has no ${dropped.join(', ')}. "umb api ${put.id} --help" shows its fields.`)
   const details = diff(before, after)
   if (!details.length) {
     console.log('Nothing to change: it already has these values.')

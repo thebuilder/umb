@@ -69,10 +69,11 @@ umb copy /articles/first /articles/ --below
 
 ## Types and templates
 
-`umb edit` changes a few fields of a document type, data type, template or anything else that can be read and saved by id:
+`umb get` and `umb set` also take a document type, data type, template or anything else that can be read and saved by id. Name the resource first:
 
 ```umb title="Terminal"
-umb edit document-type article 'properties[alias=title].name=Heading'
+umb get document-type article
+umb set document-type article 'properties[alias=title].name=Heading'
 ```
 
 :::caution

@@ -5,6 +5,14 @@ seo:
   image: /og/troubleshooting.png
 ---
 
+Start with `umb doctor`. It checks `umb.json`, the site, your sign-in, the APIs and the agent skill, and says how to fix what is wrong.
+
+```umb title="Terminal"
+umb doctor
+```
+
+With `--json`, an error is JSON too, with the exit code, the message and the commands it suggests.
+
 | Exit code | Meaning |
 | --- | --- |
 | 1 | Umbraco refused the request. Its field errors are in the message. |
@@ -28,7 +36,7 @@ The API user's group has no permission for it. Change the group in the backoffic
 
 ## The plan has another id
 
-Something changed since the plan was made. Run the command without `--yes` and read the new plan.
+Something changed since the plan was made. Run the command without `--plan` and read the new plan.
 
 ## An operation from a package is missing
 
@@ -37,6 +45,10 @@ The site may serve no API documents, as most live sites do. See [Call any operat
 ## Search misses a new page
 
 Umbraco's search index can lag behind. `umb tree` reads the content itself.
+
+## The notice about a new version
+
+At a terminal, `umb` asks npm at most once a day whether there is a new version, and tells you. Agents and CI never see it, and nothing is installed by itself. Set `NO_UPDATE_NOTIFIER=1` to turn it off.
 
 ## Something else
 

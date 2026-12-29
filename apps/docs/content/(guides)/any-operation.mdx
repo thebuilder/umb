@@ -8,24 +8,24 @@ seo:
 `umb api` reads the API documents from your site, so it knows the operations of your version and of the packages you installed.
 
 ```umb title="Terminal"
-umb api redirect                    # search
-umb api GetRedirectManagement       # its parameters, body and access level
-umb call GetRedirectManagement take=5
+umb api redirect                      # search
+umb api GetRedirectManagement --help  # its parameters, body and access level
+umb api GetRedirectManagement take=5  # run it
 ```
 
 Path, query and header parameters go by name. Repeat a name for a list. A body goes in `--body`, as JSON or as a file:
 
 ```umb title="Terminal"
-umb call PutDictionaryById id=<id> --body @entry.json
+umb api PutDictionaryById id=<id> --body @entry.json
 ```
 
-`umb call` also takes a method and a path, for an endpoint the documents leave out:
+`umb api` also takes a method and a path, for an endpoint the documents leave out:
 
 ```umb title="Terminal"
-umb call GET /umbraco/management/api/v1/server/information
+umb api GET /umbraco/management/api/v1/server/information
 ```
 
-Calls that write show their plan and need `--yes`, as every other command does.
+Calls that write show their plan and ask first, as every other command does.
 
 ## Sites without API documents
 

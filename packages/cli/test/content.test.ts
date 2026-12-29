@@ -40,6 +40,9 @@ function answer(method: string, url: URL, body: string): [number, unknown?] {
     return [200]
   }
   if (path === `document-type/${teaser}`) return [200, type]
+  if (path === 'tree/document-type/root') return [200, { total: 1, items: [{ id: teaser, hasChildren: false }] }]
+  if (path === 'document-type/batch') return [200, { total: 1, items: [type] }]
+  if (path === 'data-type/batch') return [200, { total: 1, items: ids.map((i) => ({ id: i, name: 'Text', editorAlias: 'Umbraco.TextBox', values: [] })) }]
   if (path === `document/${page}` && method === 'GET') return [200, draft]
   if (path === `document/${page}` && method === 'PUT') {
     const sent = JSON.parse(body)
@@ -141,7 +144,7 @@ test('a value that Umbraco did not keep is an error, and is not published', asyn
 test('pickers take ids and rich text takes HTML', async () => {
   const change = ['set', page, `image=${photo}`, `related=${shared}`, 'body=<p>Hi</p>']
   const plan = planOf((await umb(change)).out)
-  const result = await umb([...change, '--yes', '--plan', plan])
+  const result = await umb([...change, '--plan', plan])
   assert.equal(result.code, 0, result.err)
   assert.equal(stored('image')[0].mediaKey, photo)
   assert.match(stored('image')[0].key, /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
@@ -163,7 +166,7 @@ test('publishing a change shows the earlier drafts that go live with it', async 
   assert.match(plan.out, /earlier draft changes live:\nvalues\[summary\]\n {2}\+ .*Not ready/)
   // The draft can change in between without a change to what this command writes.
   live.values.push(value('summary', 'Not ready'))
-  assert.match((await umb(['set', page, 'title=New', '--publish', '--yes', '--plan', planOf(plan.out)])).err, /Something changed/)
+  assert.match((await umb(['set', page, 'title=New', '--publish', '--plan', planOf(plan.out)])).err, /Something changed/)
 })
 
 test('a publish plan shows what visitors will see change', async () => {
@@ -187,14 +190,14 @@ test('trash shows what is below and what refers to it, and its plan covers the c
   const plan = await umb(['trash', page])
   assert.match(plan.out, /1 item refers to it: Teaser\n2 items directly below: Below, Lower\nEverything below goes along\.\nOther items refer to 1 item below it\./)
   draft.values = [value('title', 'Edited since')]
-  assert.match((await umb(['trash', page, '--yes', '--plan', planOf(plan.out)])).err, /Something changed/)
+  assert.match((await umb(['trash', page, '--plan', planOf(plan.out)])).err, /Something changed/)
   assert.deepEqual(changes(), [])
-  assert.match((await umb(['trash', page, '--yes'])).out, new RegExp(`umb call PutRecycleBinDocumentByIdRestore id=${page} --body '\\{"target":\\{"id":"${shared}"\\}\\}'`))
+  assert.match((await umb(['trash', page, '--yes'])).out, new RegExp(`umb api PutRecycleBinDocumentByIdRestore id=${page} --body '\\{"target":\\{"id":"${shared}"\\}\\}'`))
 })
 
 test('a plan for one site does not fit another', async () => {
   const plan = planOf((await umb(['set', page, 'title=New'])).out)
-  const result = await umb(['set', page, 'title=New', '--yes', '--plan', plan], { UMBRACO_BASE_URL: origin.replace('127.0.0.1', 'localhost') })
+  const result = await umb(['set', page, 'title=New', '--plan', plan], { UMBRACO_BASE_URL: origin.replace('127.0.0.1', 'localhost') })
   assert.match(result.err, /Something changed/)
   assert.deepEqual(changes(), [])
 })
@@ -202,14 +205,14 @@ test('a plan for one site does not fit another', async () => {
 test('an upload sends the file only when the plan fits', async () => {
   const file = join(home, 'photo.jpg')
   writeFileSync(file, 'x')
-  assert.match((await umb(['upload', file, '--yes', '--plan', 'deadbeef'])).err, /Something changed/)
+  assert.match((await umb(['upload', file, '--plan', 'deadbeef'])).err, /Something changed/)
   assert.deepEqual(changes(), [])
   assert.equal((await umb(['upload', file, '--yes'])).code, 0)
   assert.deepEqual(changes(), ['POST temporary-file', 'POST media'])
 })
 
 test('an empty flag is an error, because it would drop a check', async () => {
-  const result = await umb(['set', page, 'title=New', '--yes', '--plan', ''])
+  const result = await umb(['set', page, 'title=New', '--plan', ''])
   assert.equal(result.code, 2)
   assert.match(result.err, /--plan is empty/)
   assert.deepEqual(changes(), [])
@@ -218,27 +221,27 @@ test('an empty flag is an error, because it would drop a check', async () => {
 test('a plan for any operation shows its query and files, and says what it leaves out', async () => {
   const file = join(home, 'a.txt')
   writeFileSync(file, 'hello')
-  assert.match((await umb(['call', 'PostTemporaryFile', `Id=${id(5)}`, `File=@${file}`])).out, /File: the file a\.txt \(5 bytes\)/)
-  const result = await umb(['call', 'PUT', '/umbraco/management/api/v1/x', 'force=true', '--body', JSON.stringify(Array.from({ length: 300 }, (_, i) => i))])
+  assert.match((await umb(['api', 'PostTemporaryFile', `Id=${id(5)}`, `File=@${file}`])).out, /File: the file a\.txt \(5 bytes\)/)
+  const result = await umb(['api', 'PUT', '/umbraco/management/api/v1/x', 'force=true', '--body', JSON.stringify(Array.from({ length: 300 }, (_, i) => i))])
   assert.match(result.out, /force: true/)
   assert.match(result.out, /102 more lines of the body are not shown/)
 })
 
 test('edit refuses a field that Umbraco would drop', async () => {
-  const result = await umb(['edit', 'document-type', teaser, 'properties[alias=heading].nam=Title', '--yes'])
+  const result = await umb(['set', 'document-type', teaser, 'properties[alias=heading].nam=Title', '--yes'])
   assert.match(result.err, /document-type has no properties\[heading\]\.nam/)
   assert.deepEqual(changes(), [])
-  await umb(['edit', 'document-type', teaser, 'properties[alias=heading].name=Title', '--yes'])
+  await umb(['set', 'document-type', teaser, 'properties[alias=heading].name=Title', '--yes'])
   assert.deepEqual(changes(), [`PUT document-type/${teaser}`])
 })
 
 test('edit says so when Umbraco leaves out what was added', async () => {
   const group = `containers:={"id":"${id(30)}","name":"Content","type":"Group","sortOrder":0}`
-  const alone = await umb(['edit', 'document-type', teaser, '--add', group, '--yes'])
+  const alone = await umb(['set', 'document-type', teaser, '--add', group, '--yes'])
   assert.equal(alone.code, 1)
   assert.match(alone.err, /did not keep what was added to containers/)
   assert.doesNotMatch(alone.out, /Saved/)
-  const both = await umb(['edit', 'document-type', teaser, '--add', group, '--add', `properties:={"id":"${id(31)}","alias":"text","name":"Text","dataType":{"id":"${id(21)}"},"container":{"id":"${id(30)}"}}`, '--yes'])
+  const both = await umb(['set', 'document-type', teaser, '--add', group, '--add', `properties:={"id":"${id(31)}","alias":"text","name":"Text","dataType":{"id":"${id(21)}"},"container":{"id":"${id(30)}"}}`, '--yes'])
   assert.match(both.out, /Saved document-type "Teaser"/)
   assert.equal(type.properties[1].alias, 'text')
 })
@@ -279,7 +282,7 @@ test('names cannot send commands to the terminal', async () => {
 })
 
 test('an answer that breaks off is a network error', async () => {
-  const result = await umb(['call', 'GET', '/umbraco/management/api/v1/half'])
+  const result = await umb(['api', 'GET', '/umbraco/management/api/v1/half'])
   assert.equal(result.code, 4)
   assert.match(result.err, /connection broke/)
 })
@@ -326,8 +329,59 @@ test('status only blames an API key that was sent', async () => {
 test('a plan does not overwrite a value that somebody else changed after it was made', async () => {
   const plan = planOf((await umb(['set', page, 'title=Mine'])).out)
   draft.values = [value('title', 'Theirs')]
-  const late = await umb(['set', page, 'title=Mine', '--yes', '--plan', plan])
+  const late = await umb(['set', page, 'title=Mine', '--plan', plan])
   assert.equal(late.code, 2)
   assert.match(late.err, /Something changed since/)
   assert.equal(stored('title'), 'Theirs')
+})
+
+test('get and set take a type by its alias', async () => {
+  const read = await umb(['get', 'document-type', 'teaser', '--pick', 'id,name'])
+  assert.deepEqual(JSON.parse(read.out), { id: teaser, name: 'Teaser' })
+  await umb(['set', 'document-type', 'teaser', 'name=Card', '--yes'])
+  assert.deepEqual(changes(), [`PUT document-type/${teaser}`])
+})
+
+test('a flag for content is refused on a type, and the other way around', async () => {
+  assert.match((await umb(['set', 'document-type', teaser, 'name=x', '--publish', '--yes'])).err, /does not take --publish/)
+  assert.match((await umb(['set', page, '--add', 'title:=1', '--yes'])).err, /--add and --unset are for a resource/)
+  assert.deepEqual(changes(), [])
+})
+
+test('api runs an operation, explains it with --help, and searches with other words', async () => {
+  const run = await umb(['api', 'GetDocumentById', `id=${page}`])
+  assert.equal(JSON.parse(run.out).id, page)
+  requests = []
+  assert.match((await umb(['api', 'GetDocumentById', '--help'])).out, /Parameters:\n {2}id: uuid \(path\)/)
+  assert.match((await umb(['api', 'document', 'by', 'id'])).out, /GetDocumentById/)
+  assert.ok(!requests.some((r) => r.path.includes(page)))
+  assert.match((await umb(['api', 'GetDocumentById'])).err, /needs id=/)
+  assert.match((await umb(['api', 'GetCulture', '--take', '5'])).err, /write take=5/)
+})
+
+test('the id of a plan is enough to go ahead', async () => {
+  const plan = planOf((await umb(['set', page, 'title=Planned'])).out)
+  assert.deepEqual(changes(), [])
+  assert.equal((await umb(['set', page, 'title=Planned', '--plan', plan])).code, 0)
+  assert.deepEqual(changes(), [`PUT document/${page}`])
+})
+
+test('the old names say what to run', async () => {
+  assert.match((await umb(['edit', 'data-type', 'x'])).err, /umb set <resource>/)
+  assert.match((await umb(['call', 'GetCulture'])).err, /umb api <operation id>/)
+})
+
+test('with --json an error is JSON on stdout, with what to run next', async () => {
+  const result = await umb(['get', 'nowhere', '--json'])
+  assert.equal(result.err, '')
+  assert.deepEqual(JSON.parse(result.out), { error: { code: 'usage', exitCode: 2, message: '"nowhere" is not an id or a path. Use "umb find nowhere" to get the id.', next: ['umb find nowhere'] } })
+})
+
+test('open gives an agent the address, in the backoffice or for visitors', async () => {
+  assert.equal((await umb(['open', page])).out, `${origin}/umbraco/section/content/workspace/document/edit/${page}\n`)
+  addresses = { [page]: [['en-US', '/first/'], ['da-DK', 'https://example.dk/foerste/']] }
+  assert.equal((await umb(['open', page, '--published'])).out, `${origin}/first/\n`)
+  assert.equal((await umb(['open', page, '--published', '--culture', 'da-DK'])).out, 'https://example.dk/foerste/\n')
+  addresses = { [page]: [[null, 'javascript:alert(1)']] }
+  assert.match((await umb(['open', page, '--published'])).err, /no address for visitors/)
 })

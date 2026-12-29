@@ -47,7 +47,7 @@ test('create, change, publish and trash an article', () => {
   assert.equal(data('get', article).state, 'Draft')
   umb('trash', article, '--yes')
   assert.equal(data('get', article).isTrashed, true)
-  umb('call', 'DeleteRecycleBinDocumentById', `id=${article}`, '--yes')
+  umb('api', 'DeleteRecycleBinDocumentById', `id=${article}`, '--yes')
   assert.equal(refused('get', article).status, 2)
 })
 
@@ -66,7 +66,7 @@ test('upload a file and use it', () => {
   assert.equal(media.kind, 'media')
   assert.equal(Number(media.values.umbracoWidth), 1)
   umb('trash', id, '--yes')
-  umb('call', 'DeleteRecycleBinMediaById', `id=${id}`, '--yes')
+  umb('api', 'DeleteRecycleBinMediaById', `id=${id}`, '--yes')
 })
 
 test('visitors see blocks that were added and removed on a copy of a page', { skip: refused('get', '/blocks').status !== 0 && 'the site has no page at /blocks' }, () => {
@@ -82,28 +82,28 @@ test('visitors see blocks that were added and removed on a copy of a page', { sk
 
 test('every type and data type survives an edit unchanged, apart from the edit', () => {
   for (const resource of ['document-type', 'data-type', 'media-type']) {
-    const ids: string[] = data('call', `GetTree${resource.replace(/(^|-)(\w)/g, (_, __, c) => c.toUpperCase())}Root`, 'take=200').items.filter((i: any) => !i.isFolder).map((i: any) => i.id)
+    const ids: string[] = data('api', `GetTree${resource.replace(/(^|-)(\w)/g, (_, __, c) => c.toUpperCase())}Root`, 'take=200').items.filter((i: any) => !i.isFolder).map((i: any) => i.id)
     assert.ok(ids.length, resource)
     for (const id of ids.slice(0, 12)) {
-      const original = data('call', 'GET', `/umbraco/management/api/v1/${resource}/${id}`)
-      umb('edit', resource, id, `name=${original.name} x`, '--yes')
-      umb('edit', resource, id, `name=${original.name}`, '--yes')
-      assert.deepEqual(withoutOrder(data('call', 'GET', `/umbraco/management/api/v1/${resource}/${id}`)), withoutOrder(original), `${resource} ${original.name}`)
+      const original = data('api', 'GET', `/umbraco/management/api/v1/${resource}/${id}`)
+      umb('set', resource, id, `name=${original.name} x`, '--yes')
+      umb('set', resource, id, `name=${original.name}`, '--yes')
+      assert.deepEqual(withoutOrder(data('api', 'GET', `/umbraco/management/api/v1/${resource}/${id}`)), withoutOrder(original), `${resource} ${original.name}`)
     }
   }
 })
 
 test('add a property setting and take it away again', () => {
-  const id = data('call', 'GetTreeDataTypeRoot', 'take=200').items.find((i: any) => /text/i.test(i.name) && !i.isFolder).id
-  const before = data('call', 'GetDataTypeById', `id=${id}`)
-  umb('edit', 'data-type', id, '--add', 'values:={"alias":"cliTest","value":80}', '--yes')
-  assert.equal(data('call', 'GetDataTypeById', `id=${id}`).values.find((v: any) => v.alias === 'cliTest').value, 80)
-  umb('edit', 'data-type', id, '--unset', 'values[alias=cliTest]', '--yes')
-  assert.deepEqual(data('call', 'GetDataTypeById', `id=${id}`), before)
+  const id = data('api', 'GetTreeDataTypeRoot', 'take=200').items.find((i: any) => /text/i.test(i.name) && !i.isFolder).id
+  const before = data('api', 'GetDataTypeById', `id=${id}`)
+  umb('set', 'data-type', id, '--add', 'values:={"alias":"cliTest","value":80}', '--yes')
+  assert.equal(data('api', 'GetDataTypeById', `id=${id}`).values.find((v: any) => v.alias === 'cliTest').value, 80)
+  umb('set', 'data-type', id, '--unset', 'values[alias=cliTest]', '--yes')
+  assert.deepEqual(data('api', 'GetDataTypeById', `id=${id}`), before)
 })
 
 test('every operation the site has can be described', () => {
   const total = Number(/^(\d+) operations/.exec(umb('api'))![1])
   assert.ok(total > 400)
-  for (const id of ['PostDocument', 'PostTemporaryFile', 'PutDocumentTypeById', 'PostUserGroup']) assert.match(umb('api', id), new RegExp(`^${id.replace('.', '\\.')}  `))
+  for (const id of ['PostDocument', 'PostTemporaryFile', 'PutDocumentTypeById', 'PostUserGroup']) assert.match(umb('api', id, '--help'), new RegExp(`^${id.replace('.', '\\.')}  `))
 })

@@ -108,7 +108,7 @@ Object.assign(globalThis, {
     stdin,
     stdout: output,
     stderr: output,
-    env: { HOME: '/home/you', TERM: 'xterm-256color', COLORTERM: 'truecolor' },
+    env: { HOME: '/home/you', TERM: 'xterm-256color', COLORTERM: 'truecolor', NO_UPDATE_NOTIFIER: '1' },
     argv: ['node', 'umb'],
     execArgv: [],
     execPath: 'node',

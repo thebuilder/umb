@@ -383,7 +383,7 @@ export async function create(client: Client, catalog: Catalog, typeName: string,
   if (options.publish) assertPublishable(kind)
   if (/^(document|media|member|data)-type$|^(template|dictionary|webhook|language|member)$/i.test(typeName)) {
     const operation = `Post${typeName.replace(/(?:^|-)(\w)/g, (_, c) => c.toUpperCase())}`
-    throw new CliError(`"umb create" adds content of a type. To add a ${typeName}, see "umb api ${operation}" and run "umb call ${operation}".`)
+    throw new CliError(`"umb create" adds content of a type. To add a ${typeName}, see "umb api ${operation} --help" and run "umb api ${operation} --body @file.json".`)
   }
   if (!options.name) throw new CliError('Give the new item a name with --name.')
   if (!options.parent) throw new CliError('Say where it goes with --parent <id or path>, or --parent root.')
@@ -489,7 +489,7 @@ export async function trash(client: Client, catalog: Catalog, target: Target, op
   console.log(`Moved "${nameOf(item)}" (${id}) to the recycle bin.`)
   const restore = catalog.find(`PutRecycleBin${operationName[kind]}ByIdRestore`)
   const parent = restore && (await client.request('GET', `${managementApi}/recycle-bin/${kind}/${id}/original-parent`, { tolerate: [400, 403, 404] }))
-  if (parent?.status === 200) console.log(`To put it back: umb call ${restore!.id} id=${id} --body '${JSON.stringify({ target: parent.data?.id ? { id: parent.data.id } : null })}'`)
+  if (parent?.status === 200) console.log(`To put it back: umb api ${restore!.id} id=${id} --body '${JSON.stringify({ target: parent.data?.id ? { id: parent.data.id } : null })}'`)
 }
 
 /** The new parent for a move or a copy. */

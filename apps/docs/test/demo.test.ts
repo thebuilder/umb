@@ -34,12 +34,12 @@ test('the bundled umb browse draws the content tree', async () => {
 })
 
 test('help fits a phone, with whole words and the descriptions in line', async () => {
-  for (const command of [[], ['set'], ['call'], ['access']]) {
+  for (const command of [[], ['set'], ['api'], ['doctor'], ['access']]) {
     const lines = (await run(['help', ...command], '', 50)).split('\n')
     assert.deepEqual(lines.filter((line) => line.length > 50 && line.trim().includes(' ')), [])
   }
   const set = await run(['help', 'set'], '', 50)
-  assert.match(set, /\n {2}--plan <id> {2}with --yes: stop if the plan is no\n {15}longer the one with this id\n/)
+  assert.match(set, /\n {2}--plan <id> {2}do what the plan with this id said,\n {15}and stop if something changed since\n/)
   assert.match(set, /\n {2}count:=3 {10}JSON\n/)
   // Without room for a second column, the descriptions go below.
   assert.match(await run(['help', 'set'], '', 30), /\n {2}count:=3\n {6}JSON\n/)
@@ -57,4 +57,8 @@ test('JSON in a terminal has a colour for each kind of value', async () => {
   assert.ok(json.includes('\x1b[34m"contentType"\x1b[39m: \x1b[32m"article"\x1b[39m'))
   assert.match(json, /\x1b\[35m(null|true|false)\x1b\[39m/)
   assert.doesNotThrow(() => JSON.parse(json.replace(/\x1b\[\d+m/g, '')))
+})
+
+test('umb doctor finds nothing wrong with the demo', async () => {
+  assert.match(await run(['doctor']), /Umbraco +18\.4\.0[^]*Everything works\./)
 })

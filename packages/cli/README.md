@@ -53,10 +53,10 @@ Do it? [y/N]
 ```
 
 Without a terminal, as in most agents and scripts, or with `--no-input`, it does not ask. It prints the plan and its id, and nothing changes until
-you run the command again with `--yes --plan <id>`. That stops if the content changed in between.
+you run the command again with `--plan <id>`. That stops if the content changed in between.
 
 In a terminal the output has colours, columns and a pager. Elsewhere it is compact text, or JSON from `get`,
-`call` and `delivery`. `--json` gives JSON from every command that reads.
+`api` and `delivery`. `--json` gives JSON from every command that reads.
 
 `umb help` lists the commands and `umb help set` explains one.
 
@@ -67,14 +67,27 @@ umb block list /blocks sections
 umb block add /blocks sections heroBlock heading="Hello" --before 1
 ```
 
+## Types and everything else with an id
+
+```bash
+umb get document-type article
+umb set document-type article 'properties[alias=title].name=Heading'
+```
+
+## When something is wrong
+
+`umb doctor` checks `umb.json`, the site, your sign-in, the APIs and the agent skill, and says how to fix what is wrong. At a terminal,
+`umb` tells you at most once a day about a new version. `NO_UPDATE_NOTIFIER=1` turns that off.
+
 ## Any operation
 
 `umb api` reads the API documents from your site, so it knows the operations of your version and of the
 packages you installed.
 
 ```bash
-umb api redirect
-umb call GetRedirectManagement take=5
+umb api redirect                      # search
+umb api GetRedirectManagement --help  # its parameters and body
+umb api GetRedirectManagement take=5
 ```
 
 Umbraco serves no API documents in ASP.NET's `Production` environment. The CLI then uses a list it carries

@@ -7,10 +7,10 @@ import { fit } from '../../../packages/cli/src/style.ts'
 const width = 88
 
 const groups = {
-  'Look around': ['status', 'schema', 'find', 'tree', 'get', 'browse'],
+  'Look around': ['status', 'schema', 'find', 'tree', 'get', 'browse', 'open'],
   'Change content': ['set', 'create', 'block', 'publish', 'unpublish', 'move', 'copy', 'trash', 'upload'],
-  'Everything else': ['edit', 'delivery', 'api', 'call'],
-  'Set up': ['login', 'use', 'access', 'logout', 'skill'],
+  'Everything else': ['delivery', 'api'],
+  'Set up': ['login', 'use', 'access', 'logout', 'doctor', 'skill'],
 }
 export const reference = () => {
   const parts = [`---
