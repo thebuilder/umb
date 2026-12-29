@@ -62,8 +62,7 @@ function below(lead: string, last: string, total: number): string {
 }
 
 /** Help for a command is written for 110 columns. In a narrower terminal its lines break between words, and its columns move closer. */
-export function fit(help: string): string {
-  const total = (process.stdout.isTTY && process.stdout.columns) || Infinity
+export function fit(help: string, total = (process.stdout.isTTY && process.stdout.columns) || Infinity): string {
   if (help.split('\n').every((line) => line.length <= total)) return help
   const sections = help.split('\n\n').map((section) => {
     // The lines of a paragraph become one, so that it breaks where this terminal needs it.

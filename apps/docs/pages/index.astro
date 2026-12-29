@@ -1,6 +1,6 @@
 ---
 // @ts-nocheck - Blume's React island types flag valid Astro attributes.
-import CodeBlock from "blume/components/content/CodeBlock.astro";
+import { Code } from "astro:components";
 import PageLayout from "blume/components/layout/PageLayout.astro";
 import data from "blume:data";
 import { formatUmbracoVersions, loadUmbracoPackages } from "@thebuilder/umbraco-docs";
@@ -11,6 +11,7 @@ import "./_home/home.css";
 
 import { first } from "../demo/first.ts";
 import transcripts from "../.generated/transcripts.json";
+import { umbLanguage } from "../umb-language";
 import { cliPackage } from "../umbraco-package";
 import Terminal from "./_home/Terminal.astro";
 
@@ -30,6 +31,9 @@ const examples = [
 const anything = `umb api redirect
 umb call GetRedirectManagement take=5
 umb edit document-type article 'properties[alias=title].name=Heading'`;
+
+// The language name is what gives a block its header bar, and the other blocks here have none.
+const noHeader = { root: (node) => void delete node.children[0].properties.dataLanguage };
 
 const setup = `umb login https://localhost:44300
 npx skills add thebuilder/umbraco-cli`;
@@ -89,7 +93,7 @@ npx skills add thebuilder/umbraco-cli`;
         <p>Without <code>--yes</code>, a command that writes prints the change and stops. Run it again with the plan's id to make that change. It fails if the content was edited in between.</p>
         <a class="text-link" href="/agents">Use it with an agent <span aria-hidden="true">→</span></a>
       </div>
-      <div class="code-preview reveal" style="--i: 1"><CodeBlock lang="ansi" code={transcripts.agent} /></div>
+      <div class="code-preview reveal" style="--i: 1"><div class="prose max-w-none"><Code lang={umbLanguage} code={transcripts.agent} themes={config.codeThemes} defaultColor={false} transformers={[noHeader]} /></div></div>
     </section>
 
     <section class="shell row" aria-labelledby="api-title">
@@ -99,7 +103,7 @@ npx skills add thebuilder/umbraco-cli`;
         <p>The commands cover everyday content work. For the rest, <code>umb api</code> searches the site's own API documents, including the packages you installed, and <code>umb call</code> runs what it finds.</p>
         <a class="text-link" href="/any-operation">Call any operation <span aria-hidden="true">→</span></a>
       </div>
-      <div class="code-preview reveal" style="--i: 1"><CodeBlock lang="sh" code={anything} /></div>
+      <div class="code-preview reveal" style="--i: 1"><div class="prose max-w-none"><Code lang={umbLanguage} code={anything} themes={config.codeThemes} defaultColor={false} transformers={[noHeader]} /></div></div>
     </section>
 
     <section class="shell row" aria-labelledby="setup-title">
@@ -109,7 +113,7 @@ npx skills add thebuilder/umbraco-cli`;
         <p>Sign in with an API user from the backoffice, then add the skill that teaches your agent the commands. Nothing is installed in Umbraco. Works with {formatUmbracoVersions(cliPackage.compatibility.umbraco)}.</p>
         <a class="text-link" href="/quickstart">Read the quickstart <span aria-hidden="true">→</span></a>
       </div>
-      <div class="code-preview reveal" style="--i: 1"><CodeBlock lang="sh" code={setup} /></div>
+      <div class="code-preview reveal" style="--i: 1"><div class="prose max-w-none"><Code lang={umbLanguage} code={setup} themes={config.codeThemes} defaultColor={false} transformers={[noHeader]} /></div></div>
     </section>
 
     <EcosystemSection packages={ecosystemPackages} currentPackageId={cliPackage.id} />

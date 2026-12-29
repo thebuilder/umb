@@ -16,8 +16,10 @@ for the client secret in chat, and never put it in a file or an argument.
 - `umb schema` lists every type with its properties, allowed blocks and allowed children. Start here
   before you write frontend code or content.
 - `umb schema article.image` shows the value format of one property.
-- `umb find harbour` searches by name. `umb tree` shows the structure.
-- `umb get <id or path>` shows the draft. `umb delivery <path>` shows what the frontend gets.
+- `umb find harbour` searches by name. `umb tree` shows the structure. The search index can lag behind, so look
+  in `umb tree` before you decide that something does not exist.
+- `umb get <id or path>` shows the draft. `umb delivery <path>` shows what the frontend gets, and
+  `umb delivery --filter contentType:article --sort updateDate:desc` lists published items.
 - `umb api <words>` finds any other operation, `umb api <id>` shows its parameters and body, and
   `umb call <id> name=value` calls it. Don't guess endpoints.
 - `umb help <command>` has every option.
@@ -26,6 +28,7 @@ Paths such as /articles/first only find published pages, and need the Delivery A
 `create` prints it, and `umb tree` shows it.
 
 Lists are short text. Add `--json` to parse one, and `--pick items.id,items.name` for only some fields.
+If umb.json lists several sites, name one with `--site <name>` on every command. `umb browse` is for people.
 
 ## Change something
 
@@ -44,7 +47,8 @@ umb edit document-type article 'properties[alias=title].name=Heading'
 ```
 
 `set` saves a draft. Nothing is live until `--publish` or `umb publish`. Publishing takes the whole draft. When
-the plan lists earlier draft changes that go live too, ask before you go on.
+the plan lists earlier draft changes that go live too, ask before you go on. `umb trash` prints the command that
+puts the item back, and `umb unpublish` takes it offline without moving it.
 
 ## Blocks
 
@@ -60,6 +64,21 @@ umb block remove <id> sections 3
 
 Numbers change when blocks are added, moved or removed, so list them again or use the key. `sections.2.items` is
 the list inside block 2. `umb move <id> <parent>` and `umb copy <id> <parent>` do the same for whole pages.
+
+## Types
+
+`umb edit` changes a type. To add a property, give its alias, name, data type and group. `umb find <name> --kind
+data-type` or `umb tree --kind data-type` has the data type's id, and `umb call GetDocumentTypeById id=<id>` lists
+the groups under `containers`.
+
+```bash
+umb edit document-type article --add 'properties:={"alias":"byline","name":"Byline","dataType":{"id":"<id>"},"container":{"id":"<id>"}}'
+```
+
+To create a type, copy one like it. Save `umb call GetDocumentTypeById id=<id> --all` to a file, change the alias and
+name, and leave out the type's own id. Give every group and property a new id, also where a property names its
+group. Then run `umb call PostDocumentType --body @type.json` and check it with `umb schema <alias>`. A group without
+properties is not saved.
 
 ## Rules
 

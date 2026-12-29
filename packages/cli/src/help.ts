@@ -42,7 +42,8 @@ const values = `Values
   body=@file.html        the content of a file, or of stdin with @-. HTML for rich text
   image=<media id>       a media or content picker takes ids, with a comma between several
   tags:=@tags.json       JSON from a file
-  grid.contentData[key=<id>].values[alias=heading].value=Hello    one place inside a value`
+  grid.contentData[key=<id>].values[alias=heading].value=Hello
+    one place inside a value`
 
 const writes = `  --yes          do it without asking
   --plan <id>    with --yes: stop if the plan is no longer the one with this id
