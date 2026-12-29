@@ -50,7 +50,7 @@ const terminal = `data:text/javascript,${encodeURIComponent('for (const s of [pr
 function umb(args: string[], options: { person?: boolean; env?: Record<string, string> } = {}): Promise<{ code: number; out: string; err: string }> {
   const child = spawn(process.execPath, [...(options.person ? ['--import', terminal] : []), join(import.meta.dirname, '../src/cli.ts'), ...args], {
     cwd: home,
-    env: { PATH: process.env.PATH, HOME: home, TMPDIR: home, XDG_CACHE_HOME: join(home, 'cache'), XDG_CONFIG_HOME: join(home, 'config'), npm_config_registry: origin, ...options.env },
+    env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TMPDIR: home, XDG_CACHE_HOME: join(home, 'cache'), XDG_CONFIG_HOME: join(home, 'config'), npm_config_registry: origin, ...options.env },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let out = ''
