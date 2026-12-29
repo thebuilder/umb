@@ -5,7 +5,7 @@ import type { Catalog, Operation, Schema } from './catalog.ts'
 import { type Client, managementApi, type Query, type RequestOptions } from './client.ts'
 import { CliError, Exit } from './errors.ts'
 import { type OutputOptions, print } from './output.ts'
-import { bold, columns, dim, oneLine } from './style.ts'
+import { bold, columns, dim, grid, oneLine, unfold } from './style.ts'
 import { searchable } from './content.ts'
 import { apply, say, type WriteOptions } from './plan.ts'
 import { Model } from './schema.ts'
@@ -19,7 +19,21 @@ const listed = (o: Operation) => ({ id: o.id, method: o.method, path: o.path, su
 function describeApi(catalog: Catalog, words: string[], options: OutputOptions & { response?: boolean; take?: number }) {
   if (!words.length) {
     const groups = catalog.tags.map((group) => ({ group, operations: catalog.operations.filter((o) => `${o.api}/${o.tag}` === group).length }))
-    return print({ source: catalog.source, groups }, options, () => [`${catalog.operations.length} operations, from ${catalog.source}.`, groups.map((g) => `${g.group} (${g.operations})`).join(', '), '', 'Search with "umb api <words>". See one with "umb api <operation id> --help".'].join('\n'))
+    return print({ source: catalog.source, groups }, options, () => {
+      const apis = [...new Set(catalog.operations.map((o) => o.api))].map((name) => ({
+        name,
+        cells: groups.filter((g) => g.group.startsWith(`${name}/`)).map((g): [string, string] => [g.group.slice(name.length + 1) || '(no group)', String(g.operations)]),
+      }))
+      // An agent pays for every space and line, so it gets each API on one line.
+      const lists = apis.flatMap(({ name, cells }) => (process.stdout.isTTY ? ['', bold(name), ...grid(cells)] : [`${name}: ${cells.map(([group, count]) => `${group} (${count})`).join(', ')}`]))
+      const example = groups.find((g) => /\/./.test(g.group))?.group.toLowerCase()
+      return [
+        ...columns([[`${catalog.operations.length} operations, from ${catalog.source}.`]]),
+        ...lists,
+        '',
+        ...columns([[`Search with "umb api <words>".${example ? ` See a group with "umb api ${example}", and` : ' See'} one operation with "umb api <operation id> --help".`]]),
+      ].join('\n')
+    })
   }
   const text = words.join(' ')
   // A finished command with --help after it asks about its operation.
@@ -42,8 +56,8 @@ function describeOperation(catalog: Catalog, o: Operation, response?: boolean): 
   if (o.summary) lines.push(o.summary)
   lines.push(`Access: ${accessFor(o.method, normalizePath(o.path))}`)
   if (o.parameters.length) lines.push('Parameters:', ...o.parameters.map((p) => `  ${p.name}${p.required ? '' : '?'}: ${catalog.shape(o.api, p.schema)}${p.in === 'query' ? '' : ` (${p.in})`}`))
-  if (o.body) lines.push(o.body.type === 'application/json' ? 'Body:' : isJson(o.body.type) ? `Body (${o.body.type}):` : `Body (${o.body.type}, pass fields as name=value and files as name=@path):`, `  ${catalog.shape(o.api, o.body.schema)}`)
-  if (response && o.response) lines.push('Response:', `  ${catalog.shape(o.api, o.response)}`)
+  if (o.body) lines.push(o.body.type === 'application/json' ? 'Body:' : isJson(o.body.type) ? `Body (${o.body.type}):` : `Body (${o.body.type}, pass fields as name=value and files as name=@path):`, `  ${unfold(catalog.shape(o.api, o.body.schema), '  ')}`)
+  if (response && o.response) lines.push('Response:', `  ${unfold(catalog.shape(o.api, o.response), '  ')}`)
   const sample = o.parameters.filter((p) => p.required).map((p) => ` ${p.name}=...`).join('')
   lines.push(`Run it: umb api ${o.id}${sample}${isJson(o.body?.type) ? " --body '{...}'" : ''}`)
   return lines.join('\n')

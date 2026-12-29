@@ -38,6 +38,49 @@ export function columns(rows: string[][]): string[] {
   })
 }
 
+/** Short cells in as many columns as the terminal has room for, read from top to bottom. */
+export function grid(cells: [name: string, note: string][]): string[] {
+  const names = Math.max(...cells.map(([name]) => width(name)))
+  const notes = Math.max(...cells.map(([, note]) => width(note)))
+  const across = Math.max(1, Math.floor(((process.stdout.columns || 80) - 2 + 4) / (names + 2 + notes + 4)))
+  const down = Math.ceil(cells.length / across)
+  return Array.from({ length: down }, (_, row) => {
+    const line = cells.filter((_, i) => i % down === row)
+    return `  ${line.map(([name, note]) => `${name}${' '.repeat(names - width(name) + 2 + notes - width(note))}${dim(note)}`).join('    ')}`
+  })
+}
+
+/** Puts each field of a type such as `{ id: uuid, tags: [string] }` on a line of its own where the type is too long for one. */
+export function unfold(type: string, indent = '', total = (process.stdout.isTTY && process.stdout.columns) || Infinity, after = 0): string {
+  if (indent.length + after + type.length <= total) return type
+  // The parts of this level: what stands before, between and after its brackets, and the fields inside them.
+  let depth = 0
+  let quoted = false
+  let start = 0
+  let out = ''
+  const inner = `${indent}  `
+  const field = (end: number) => {
+    const text = type.slice(start, end).trim()
+    const name = /^[^\s:"{[]+: /.exec(text)?.[0] ?? ''
+    return text && `\n${inner}${name}${unfold(text.slice(name.length), inner, total, name.length)}`
+  }
+  for (const [i, c] of [...type].entries()) {
+    if (c === '"' && type[i - 1] !== '\\') quoted = !quoted
+    if (quoted) continue
+    if ('{['.includes(c) && depth++ === 0) {
+      out += type.slice(start, i + 1)
+      start = i + 1
+    } else if ('}]'.includes(c) && --depth === 0) {
+      out += `${field(i)}\n${indent}${c}`
+      start = i + 1
+    } else if (c === ',' && depth === 1) {
+      out += field(i)
+      start = i + 1
+    }
+  }
+  return out + type.slice(start)
+}
+
 /** Breaks a line between words. The lines after the first start with `indent`. */
 function wrap(text: string, room: number, indent = ''): string {
   const lines: string[] = []
