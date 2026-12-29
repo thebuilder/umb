@@ -40,7 +40,9 @@ test('help fits a phone, with whole words and the descriptions in line', async (
   }
   const set = await run(['help', 'set'], '', 50)
   assert.match(set, /\n {2}--plan <id> {2}with --yes: stop if the plan is no\n {15}longer the one with this id\n/)
-  assert.match(set, /\n {2}count:=3\n {6}JSON\n/)
+  assert.match(set, /\n {2}count:=3 {10}JSON\n/)
+  // Without room for a second column, the descriptions go below.
+  assert.match(await run(['help', 'set'], '', 30), /\n {2}count:=3\n {6}JSON\n/)
   // The lines of a paragraph are filled again.
   assert.match(await run(['help', 'access'], '', 50), /Each\nlevel includes the ones before it\. Local sites\nstart with delete, others with read\./)
 })

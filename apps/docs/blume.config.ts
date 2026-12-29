@@ -2,6 +2,7 @@ import { docsTheme } from "@thebuilder/umbraco-docs";
 import { pageflock } from "@thebuilder/umbraco-docs/analytics";
 import { defineConfig } from "blume";
 import { vercel } from "blume/analytics";
+import { umbLanguage } from "./umb-language";
 import { cliPackage } from "./umbraco-package";
 
 export default defineConfig({
@@ -18,6 +19,12 @@ export default defineConfig({
   // The cards are drawn into public/og before the build.
   seo: { og: { enabled: false } },
   analytics: [vercel(), pageflock("umbraco-cli-thebuilder-dk")],
+  integrations: [
+    {
+      name: "umb-language",
+      hooks: { "astro:config:setup": ({ updateConfig }) => void updateConfig({ markdown: { shikiConfig: { langs: [umbLanguage] } } }) },
+    },
+  ],
   theme: { ...docsTheme },
   agents: { llmsTxt: true },
 });
