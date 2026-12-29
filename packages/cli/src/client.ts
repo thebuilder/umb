@@ -4,7 +4,7 @@ import http from 'node:http'
 import https from 'node:https'
 import { join } from 'node:path'
 import { accessFor, allows, normalizePath } from './access.ts'
-import { cacheDir, isLoopback, type Site, writePrivate } from './config.ts'
+import { cacheDir, isLoopback, isPerson, type Site, writePrivate } from './config.ts'
 import { CliError, Exit } from './errors.ts'
 import { clean } from './style.ts'
 
@@ -140,7 +140,7 @@ export class Client {
     if (this.#token) return this.#token
     const { credentials, origin } = this.site
     if (!credentials) {
-      throw new CliError(`No credentials for ${origin}. Ask the person to run "umb login ${origin}" in their own terminal. Do not ask for the secret in chat.`, Exit.auth)
+      throw new CliError(isPerson() ? `You are not signed in to ${origin}. Run "umb login ${origin}".` : `No credentials for ${origin}. Ask the person to run "umb login ${origin}" in their own terminal. Do not ask for the secret in chat.`, Exit.auth)
     }
     if (existsSync(this.#tokenPath)) {
       try {

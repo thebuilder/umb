@@ -89,7 +89,12 @@ for that major version, which leaves out packages.
 }
 ```
 
-`umb status --site live` uses another one. Credentials belong to an address, so editing `umb.json` cannot
+`umb status --site live` uses another one for one command. `umb use live` switches for you in this project, until you
+switch again, and `umb use` shows a list to pick from. Agents don't follow: they use the default, or `--site`.
+
+In a project without `umb.json`, `umb` asks which of the sites you are signed in to it should use.
+
+Credentials belong to an address, so editing `umb.json` cannot
 send them somewhere else.
 
 ## Access

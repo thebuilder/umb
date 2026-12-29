@@ -12,7 +12,7 @@ const site = new Site(client, await loadCatalog(client))
 
 for (const kind of site.kinds) {
   test(`every ${kind} page reads as text`, async () => {
-    const browser = createBrowser(site, { title: 'test', open: async () => true, copy: () => true, exit: () => {}, redraw: () => app.frame.redraw() })
+    const browser = createBrowser(site, { title: 'test', open: async () => true, copy: () => true, exit: () => {}, redraw: () => app.frame.redraw(), sites: () => [], connect: async () => () => {} })
     const app = createTestApp({ ...browser, columns: 160, rows: 120 })
     const press = async (key: string) => {
       app.press(key)

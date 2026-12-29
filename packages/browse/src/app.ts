@@ -1,4 +1,4 @@
-import { allows, CliError, editorUrl, type Kind, PlanChanged } from '@thebuilder/umbraco-cli'
+import { allows, CliError, editorUrl, type Kind, PlanChanged, type ProjectSite } from '@thebuilder/umbraco-cli'
 import { type AppOptions, center, drawBox, type Frame, Input, type Key, matchesShortcut, mergeStyles, paint, type Rect, split, type StyleInput, text, Textarea, truncate, widthOf, wrap } from 'tui'
 import { type Editor, editorFor } from './editors.ts'
 import { clean, type Line, renderPage, stateOf, type Tone } from './page.ts'
@@ -26,6 +26,10 @@ export interface Host {
   exit: () => void
   /** Draws again after something was read. */
   redraw: () => void
+  /** The sites in umb.json. */
+  sites: () => ProjectSite[]
+  /** Signs in to another site. What it gives shows that site instead of this one. */
+  connect: (name: string) => Promise<() => void>
 }
 
 const titles: Record<Kind, string> = { document: 'Content', media: 'Media', element: 'Library' }
@@ -43,6 +47,7 @@ const help: [string, string][] = [
   ['l', 'next language'],
   ['o', 'open it in the backoffice'],
   ['c', 'copy its id'],
+  ['u', 'use another site, until you quit'],
   ['r', 'read it all again'],
   ['q', 'quit'],
 ]
@@ -97,6 +102,15 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     top: number
   }
   let edit: Edit | undefined
+
+  /** The list of sites, while a person picks one or waits for it. */
+  interface Switch {
+    sites: ProjectSite[]
+    at: number
+    busy: boolean
+    note: string
+  }
+  let switching: Switch | undefined
 
   // A page and a search each wait for their own pause, so that one does not call off the other.
   const timers: { page?: NodeJS.Timeout; search?: NodeJS.Timeout } = {}
@@ -408,6 +422,39 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     stay = lines[line]?.field?.alias
   }
 
+  function openSites() {
+    const sites = host.sites()
+    const at = sites.findIndex((s) => s.name === site.client.site.name)
+    if (sites.some((_, i) => i !== at)) switching = { sites, at: Math.max(0, at), busy: false, note: '' }
+    else message = 'umb.json has no other site. "umb login" adds one.'
+  }
+
+  function siteKey(key: Key): boolean {
+    const current = switching!
+    if (key.name === 'escape') switching = undefined
+    else if (current.busy) return true
+    else if (key.name === 'up' || key.name === 'down') current.at = Math.max(0, Math.min(current.sites.length - 1, current.at + (key.name === 'up' ? -1 : 1)))
+    else if (key.name === 'enter') {
+      const { name } = current.sites[current.at]!
+      if (name === site.client.site.name) {
+        switching = undefined
+        return true
+      }
+      Object.assign(current, { busy: true, note: '' })
+      start(async () => {
+        try {
+          const enter = await host.connect(name)
+          // Escape in the meantime means staying here.
+          if (switching === current) enter()
+        } catch (error) {
+          if (!(error instanceof CliError)) throw error
+          Object.assign(current, { busy: false, note: error.message })
+        }
+      })
+    }
+    return true
+  }
+
   function editKey(key: Key): boolean {
     const current = edit!
     if (current.step === 'busy') return true
@@ -510,6 +557,7 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
 
   function keys(key: Key, frame: Frame): boolean {
     if (edit && key.name !== 'mouse' && key.name !== 'reply') return editKey(key)
+    if (switching && key.name !== 'mouse' && key.name !== 'reply') return siteKey(key)
     if (key.name === 'paste' && !search && isReference(key.text.trim())) {
       setQuery(key.text.trim(), { pasted: true, wait: 0 })
       return true
@@ -527,6 +575,7 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     else if (matchesShortcut(key, 'o')) openInBackoffice()
     else if (matchesShortcut(key, 'e')) editValue()
     else if (matchesShortcut(key, 'p')) publishPage()
+    else if (matchesShortcut(key, 'u')) openSites()
     else if (matchesShortcut(key, 'c')) {
       if (shown) {
         if (!host.copy(shown.id)) frame.copy(shown.id)
@@ -722,6 +771,26 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     else draw(frame, area, last, keysNow.flatMap(([key, what]): [string, Tone?][] => [[key, 'link'], [` ${what}   `, 'muted']]))
   }
 
+  function drawSites(frame: Frame) {
+    const { sites, at, busy, note } = switching!
+    const columns = Math.min(70, frame.rect.columns)
+    const width = columns - 4
+    const notes = note ? clean(note).split('\n').flatMap((l) => wrap(l, width)) : []
+    const height = Math.max(1, Math.min(sites.length, frame.rect.rows - 4 - notes.length))
+    const rect = center(frame.rect, columns, Math.min(frame.rect.rows, height + notes.length + 4))
+    paint(frame, rect)
+    const inside = drawBox(frame.cells, rect, { title: 'Sites' })
+    const area = { ...inside, x: inside.x + 1, columns: width }
+    const top = keepInView(at, 0, height, sites.length)
+    const room = Math.max(...sites.map((s) => widthOf(clean(s.name))))
+    for (const [i, s] of sites.slice(top, top + height).entries()) {
+      const name = clean(s.name)
+      draw(frame, area, area.y + i, [[name + ' '.repeat(room - widthOf(name))], [`  ${clean(s.address)}`, 'muted'], [s.signedIn ? '' : '  not signed in', 'warn']], top + i === at ? 'on' : undefined)
+    }
+    for (const [i, l] of notes.entries()) draw(frame, area, area.y + height + i, [[l, 'warn']])
+    draw(frame, area, area.y + area.rows - 1, busy ? [['Connecting...   ', 'muted'], ['esc', 'link'], [' cancel', 'muted']] : [['enter', 'link'], [' use it   ', 'muted'], ['↑↓', 'link'], [' move   ', 'muted'], ['esc', 'link'], [' close', 'muted']])
+  }
+
   function drawHelp(frame: Frame) {
     const rect = center(frame.rect, Math.min(62, frame.rect.columns), Math.min(help.length + 2, frame.rect.rows))
     paint(frame, rect)
@@ -755,6 +824,7 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     if (message) draw(frame, foot, foot.y, [[` ${clean(message)}`, 'warn']])
     else draw(frame, foot, foot.y, [[' '], ...hints.flatMap(([key, what]): [string, Tone?][] => [[key, 'link'], [` ${what}   `, 'muted']])])
     if (edit) drawEdit(frame)
+    if (switching) drawSites(frame)
     if (helping) drawHelp(frame)
   }
 

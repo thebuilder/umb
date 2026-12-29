@@ -29,7 +29,8 @@ Paths such as /articles/first only find published pages. Use the id for a draft.
 `create` prints it, and `umb tree` shows it.
 
 Lists are short text. Add `--json` to parse one, and `--pick items.id,items.name` for only some fields.
-If umb.json lists several sites, name one with `--site <name>` on every command. `umb browse` is for people.
+If umb.json lists several sites, name one with `--site <name>` on every command. Without it you get the default in
+umb.json, also when the person switched to another site with `umb use`. `umb browse` and `umb use` are for people.
 
 ## Change something
 

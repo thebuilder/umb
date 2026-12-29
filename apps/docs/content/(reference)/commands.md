@@ -339,6 +339,18 @@ UMBRACO_CLIENT_ID and UMBRACO_CLIENT_SECRET, and optionally UMBRACO_API_KEY (Del
 API) and UMBRACO_ACCESS.
 ```
 
+### use
+
+```umb title="umb help use"
+umb use [name]
+
+Switches to another site in umb.json, for you in this project. Without a name you pick
+from a list. It stays until you switch again. Agents do not follow: they use the default
+in umb.json, or --site.
+
+  umb use live
+```
+
 ### access
 
 ```umb title="umb help access"

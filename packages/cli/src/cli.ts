@@ -8,7 +8,8 @@ import { call, describeApi, edit } from './api.ts'
 import { block, blockUsage, isAction } from './blocks.ts'
 import { loadCatalog } from './catalog.ts'
 import { Client } from './client.ts'
-import { resolveSite, saveCredentials } from './config.ts'
+import { chooseSite, use } from './choose.ts'
+import { saveCredentials } from './config.ts'
 import * as content from './content.ts'
 import { shortForm } from './check.ts'
 import { CliError } from './errors.ts'
@@ -17,7 +18,7 @@ import { help, topics } from './help.ts'
 import { login, setAccess } from './login.ts'
 import { print } from './output.ts'
 import { Model, type TypeKind, valueSchemas } from './schema.ts'
-import { bold, cleanAll, columns, fit, red } from './style.ts'
+import { bold, clean, cleanAll, columns, dim, fit, red } from './style.ts'
 
 const flags = {
   site: { type: 'string', short: 's' },
@@ -65,6 +66,7 @@ const output: Flag[] = ['json', 'pick', 'all']
 /** The flags each command reads. Any other flag is an error, so a mistyped one never passes unnoticed. */
 const accepted: Record<string, Flag[]> = {
   login: ['name'],
+  use: [],
   logout: [],
   access: [],
   status: [...output, 'refresh'],
@@ -90,7 +92,7 @@ const accepted: Record<string, Flag[]> = {
 }
 
 /** How many arguments a command reads. Without a number it takes any. */
-const most: Record<string, number> = { login: 1, logout: 0, access: 1, status: 0, skill: 0, browse: 0, tree: 1, get: 1, publish: 1, unpublish: 1, trash: 1, move: 2, copy: 2, delivery: 1 }
+const most: Record<string, number> = { login: 1, use: 1, logout: 0, access: 1, status: 0, skill: 0, browse: 0, tree: 1, get: 1, publish: 1, unpublish: 1, trash: 1, move: 2, copy: 2, delivery: 1 }
 
 function parse(argv: string[]) {
   let parsed
@@ -151,11 +153,13 @@ async function run(argv: string[]) {
   const extra = args[most[command] ?? Infinity]
   if (extra !== undefined) throw new CliError(`"umb ${command}" does not know what to do with "${extra}".`)
 
-  if (command === 'login') return login(args[0], o.name)
+  if (command === 'login') return void (await login(args[0], o.name))
+  if (command === 'use') return use(args[0] ?? o.site)
   if (command === 'skill') return console.log(readFileSync(packageFile('skills/umbraco-cli/SKILL.md'), 'utf8'))
   if (command === 'browse') return browse(o.site)
 
-  const site = resolveSite(o.site)
+  const site = await chooseSite(o.site, { noInput: o['no-input'] })
+  if (site.switched) console.error(dim(`Using ${clean(site.name)} (${site.origin})`))
   if (command === 'logout') {
     new Client(site).forgetToken()
     saveCredentials(site.origin, undefined)
