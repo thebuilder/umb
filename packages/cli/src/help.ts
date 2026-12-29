@@ -109,8 +109,8 @@ Management API's own response.
 ${output}`,
   set: `umb set <id or path> alias=value ... [--culture da-DK] [--name "New name"] [--publish]
 
-Changes these values and leaves the rest as they are. A path finds a published page, through the Delivery
-API. Use the id for a draft.
+Changes these values and leaves the rest as they are. A path finds a published page. Use the id for a
+draft.
 
   umb set /articles/first title="New title" --publish
 

@@ -205,7 +205,7 @@ async function run(argv: string[]) {
         administrator: user.isAdmin,
         sections: user.allowedSections.map((s: string) => s.replace('Umb.Section.', '')),
         access: site.access,
-        delivery: delivery.status === 200 ? `on, ${delivery.data.total} published items` : delivery.status === 401 ? 'private, and the saved API key is missing or wrong' : 'off',
+        delivery: delivery.status === 200 ? `on, ${delivery.data.total} published items` : delivery.status === 401 ? `private${site.credentials?.apiKey ? ', and it refused the API key' : ''}. Only "umb delivery" needs it` : 'off',
         operations: catalog.operations.length,
         source: catalog.source,
       }

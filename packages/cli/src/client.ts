@@ -107,7 +107,7 @@ export class Client {
     const lines = [`${method} ${path} returned ${reply.status}.`, ...describeProblem(reply.data)]
     const { status } = reply
     if (status === 403) lines.push('The API user has no permission for this. Its user group in Umbraco decides that.')
-    if (status === 401 && path.includes('/delivery/')) lines.push(`${options.headers?.preview ? 'A preview' : 'The Delivery API is private here, so it'} needs the Delivery API key. "umb login" can store it, or set UMBRACO_API_KEY next to the other variables.`)
+    if (status === 401 && path.includes('/delivery/')) lines.push(`${options.headers?.preview ? 'A preview' : 'The Delivery API is private here, so it'} needs ${this.site.credentials?.apiKey ? 'another API key than the saved one' : 'an API key'}. "umb login" can store it, or set UMBRACO_API_KEY next to the other variables. "umb get" works without it.`)
     if (status === 404 && path.includes('/delivery/')) lines.push(`Nothing is published there${options.headers?.['accept-language'] ? '' : ' in the default language (add --culture for a path in another one)'}, or the Delivery API is off.`)
     if (status >= 300 && status < 400) lines.push(`The site redirects to ${reply.headers.location}. Use that address for the site.`)
     return new CliError(lines.join('\n'), status === 401 ? Exit.auth : Exit.refused)

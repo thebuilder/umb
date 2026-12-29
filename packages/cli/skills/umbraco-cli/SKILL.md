@@ -20,11 +20,12 @@ for the client secret in chat, and never put it in a file or an argument.
   in `umb tree` before you decide that something does not exist.
 - `umb get <id or path>` shows the draft. `umb delivery <path>` shows what the frontend gets, and
   `umb delivery --filter contentType:article --sort updateDate:desc` lists published items.
+- `umb status` can say that the Delivery API is private. Only `umb delivery` needs it: use `umb get` instead.
 - `umb api <words>` finds any other operation, `umb api <id>` shows its parameters and body, and
   `umb call <id> name=value` calls it. Don't guess endpoints.
 - `umb help <command>` has every option.
 
-Paths such as /articles/first only find published pages, and need the Delivery API. Use the id for a draft.
+Paths such as /articles/first only find published pages. Use the id for a draft.
 `create` prints it, and `umb tree` shows it.
 
 Lists are short text. Add `--json` to parse one, and `--pick items.id,items.name` for only some fields.
