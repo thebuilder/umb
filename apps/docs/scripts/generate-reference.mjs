@@ -10,7 +10,7 @@ const groups = {
   'Look around': ['status', 'schema', 'find', 'tree', 'get', 'browse'],
   'Change content': ['set', 'create', 'block', 'publish', 'unpublish', 'move', 'copy', 'trash', 'upload'],
   'Everything else': ['edit', 'delivery', 'api', 'call'],
-  'Set up': ['login', 'access', 'logout', 'skill'],
+  'Set up': ['login', 'use', 'access', 'logout', 'skill'],
 }
 export const reference = () => {
   const parts = [`---

@@ -19,6 +19,8 @@ export interface Site {
   credentials?: Credentials
   /** The credentials come from the environment, so nothing saved applies to them. */
   fromEnv?: boolean
+  /** The person switched to it with "umb use", away from the project's default. */
+  switched?: boolean
   access: Access
 }
 
@@ -35,7 +37,10 @@ const userDir = (xdg: string, fallback: string) =>
   join(env(xdg) ?? (process.platform === 'win32' ? (env('LOCALAPPDATA') ?? homedir()) : join(homedir(), fallback)), 'umb')
 
 export const cacheDir = () => userDir('XDG_CACHE_HOME', '.cache')
-const credentialsPath = () => join(userDir('XDG_CONFIG_HOME', '.config'), 'credentials.json')
+const configFile = (name: string) => join(userDir('XDG_CONFIG_HOME', '.config'), name)
+const credentialsPath = () => configFile('credentials.json')
+/** The site a person switched to, by the path of the project's umb.json. */
+const choicesPath = () => configFile('choices.json')
 
 /** Writes a file only this user can read. */
 export function writePrivate(path: string, content: string | Uint8Array) {
@@ -89,6 +94,45 @@ const siteNamed = (sites: Record<string, string>, origin: string) => Object.keys
 
 export const projectSite = (origin: string) => siteNamed(readProject().file.sites ?? {}, origin)
 
+/** The project's own site: the default, or the only one. */
+const defaultName = ({ default: name, sites = {} }: ProjectFile) => (name && sites[name] ? name : Object.keys(sites).length === 1 ? Object.keys(sites)[0] : undefined)
+
+/** Set by coding agents in the commands they run. Variables that an editor also sets in a person's terminal are left out. */
+const agentVariables = ['AI_AGENT', 'CLAUDECODE', 'CODEX_SANDBOX', 'CODEX_CI', 'CODEX_THREAD_ID', 'CURSOR_AGENT', 'GEMINI_CLI', 'ANTIGRAVITY_AGENT', 'AUGMENT_AGENT', 'OPENCODE', 'COPILOT_CLI', 'COPILOT_AGENT_SESSION_ID']
+
+/** Somebody at a terminal who can answer a question. An agent can have a terminal too. */
+export const isPerson = () => Boolean(process.stdin.isTTY && process.stderr.isTTY) && !agentVariables.some(env)
+
+/** What "umb use" saved for this project, if that site is still in umb.json. */
+function choice(): string | undefined {
+  const { path, file } = readProject()
+  const name = path && readJson<Record<string, string>>(choicesPath(), {})[path]
+  return name && file.sites?.[name] ? name : undefined
+}
+
+/** Remembers a site for this person in this project. The default needs no note, so it follows umb.json again. */
+export function saveChoice(name: string) {
+  const { path, file } = readProject()
+  if (!path) return
+  const all = readJson<Record<string, string>>(choicesPath(), {})
+  if (name === defaultName(file)) delete all[path]
+  else all[path] = name
+  writePrivate(choicesPath(), `${JSON.stringify(all, null, 2)}\n`)
+}
+
+export interface ProjectSite {
+  name: string
+  address: string
+  isDefault: boolean
+  signedIn: boolean
+}
+
+export function projectSites(): ProjectSite[] {
+  const { file } = readProject()
+  const saved = readCredentials()
+  return Object.entries(file.sites ?? {}).map(([name, address]) => ({ name, address, isDefault: name === defaultName(file), signedIn: URL.canParse(address) && Boolean(saved[new URL(address).origin]) }))
+}
+
 /** Adds a site to the nearest umb.json, or to a new one in this directory. Holds addresses, never secrets. */
 export function addToProject(name: string, origin: string): string {
   const { path, file } = readProject()
@@ -119,15 +163,20 @@ export function suggestedOrigin(): string | undefined {
 /** Local sites can be rebuilt, so they start with delete. Everything else starts read-only. */
 export const defaultAccess = (origin: string): Access => (isLoopback(origin) ? 'delete' : 'read')
 
+/** Nothing says which site to use. A person can pick one, see choose.ts. */
+export class NoSite extends CliError {}
+
 /**
- * Picks the site: --site, then UMBRACO_BASE_URL, then the default in umb.json. Credentials belong to
- * an address, so a changed umb.json cannot send them to another host.
+ * Picks the site: --site, then UMBRACO_BASE_URL, then what a person chose with "umb use", then the default in umb.json.
+ * An agent never gets the person's choice, so switching to live does not move the agent there. Credentials belong to an
+ * address, so a changed umb.json cannot send them to another host.
  */
 export function resolveSite(requested?: string): Site {
   const { file } = readProject()
   const sites = file.sites ?? {}
   const envOrigin = env('UMBRACO_BASE_URL')
   let origin: string
+  let switched = false
   if (requested) {
     if (!sites[requested] && !requested.includes('://')) {
       throw new CliError(`No site "${requested}" in ${projectFileName}. Known sites: ${Object.keys(sites).join(', ') || 'none'}.`)
@@ -136,15 +185,20 @@ export function resolveSite(requested?: string): Site {
   } else if (envOrigin) {
     origin = parseOrigin(envOrigin)
   } else {
-    const address = sites[file.default ?? ''] ?? (Object.keys(sites).length === 1 ? Object.values(sites)[0] : undefined)
-    if (!address) {
-      const hint = suggestedOrigin()
-      throw new CliError(
-        `No Umbraco site is set up here. Ask the person to run "umb login${hint ? ` ${hint}` : ''}" in their own terminal, or set UMBRACO_BASE_URL, UMBRACO_CLIENT_ID and UMBRACO_CLIENT_SECRET.`,
+    const chosen = isPerson() ? choice() : undefined
+    const name = chosen ?? defaultName(file)
+    if (!name) {
+      if (Object.keys(sites).length) throw new NoSite(`${projectFileName} has several sites and no default. Name one with --site: ${Object.keys(sites).join(', ')}.`)
+      const login = `umb login${suggestedOrigin() ? ` ${suggestedOrigin()}` : ''}`
+      throw new NoSite(
+        isPerson()
+          ? `No Umbraco site is set up here. Sign in with "${login}".`
+          : `No Umbraco site is set up here. Ask the person to run "${login}" in their own terminal, or set UMBRACO_BASE_URL, UMBRACO_CLIENT_ID and UMBRACO_CLIENT_SECRET.`,
         Exit.auth,
       )
     }
-    origin = parseOrigin(address)
+    switched = name !== defaultName(file)
+    origin = parseOrigin(sites[name]!)
   }
 
   const clientId = env('UMBRACO_CLIENT_ID')
@@ -159,6 +213,7 @@ export function resolveSite(requested?: string): Site {
     origin,
     credentials,
     fromEnv,
+    switched,
     // Next to saved credentials the variable can only lower what the person chose with "umb access".
     access: envAccess ? (fromEnv ? envAccess : lower(envAccess, access)) : access,
   }

@@ -2,7 +2,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import { CliError, Client, loadCatalog, resolveSite } from '@thebuilder/umbraco-cli'
+import { chooseSite, CliError, Client, loadCatalog, projectSites, resolveSite, type Site as Address } from '@thebuilder/umbraco-cli'
 import { runApp } from 'tui'
 import { createBrowser } from './app.ts'
 import { Site } from './site.ts'
@@ -38,17 +38,27 @@ async function main() {
   if (options.version) return console.log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version)
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new CliError('This needs a person at a terminal. In a script, use "umb tree", "umb get" and "umb find".')
 
-  const client = new Client(resolveSite(options.site), { quiet: true })
-  process.stderr.write(`Reading ${client.site.origin}...`)
-  const [catalog, server] = await Promise.all([loadCatalog(client), client.get('server/information')]).finally(() => process.stderr.write('\r\x1b[K'))
-  const browser = createBrowser(new Site(client, catalog), {
-    title: `${client.site.name}  Umbraco ${server.version.split('+')[0]}`,
-    open: openUrl,
-    copy,
-    exit: () => app.exit(0),
-    redraw: () => app.redraw(),
-  })
-  const app = runApp(browser)
+  const connect = async (address: Address) => {
+    const client = new Client(address, { quiet: true })
+    const [catalog, server] = await Promise.all([loadCatalog(client), client.get('server/information')])
+    return () =>
+      (browser = createBrowser(new Site(client, catalog), {
+        title: `${address.name}  Umbraco ${server.version.split('+')[0]}`,
+        open: openUrl,
+        copy,
+        exit: () => app.exit(0),
+        redraw: () => app.redraw(),
+        sites: projectSites,
+        connect: (name) => connect(resolveSite(name)),
+      }))
+  }
+  const first = await chooseSite(options.site)
+  process.stderr.write(`Reading ${first.origin}...`)
+  const enter = await connect(first).finally(() => process.stderr.write('\r\x1b[K'))
+  // Another site gets a browser of its own, so nothing from the last one stays behind.
+  let browser: ReturnType<typeof createBrowser>
+  enter()
+  const app = runApp({ view: (frame) => browser.view(frame), keys: (key, frame) => browser.keys!(key, frame) })
   process.exitCode = await app.done()
 }
 

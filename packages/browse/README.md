@@ -27,6 +27,7 @@ picks another site in `umb.json`. Installed globally next to `umb`, it also star
 | `l` | next language |
 | `o` | open it in the backoffice |
 | `c` | copy its id |
+| `u` | use another site, until you quit |
 | `r` | read it all again |
 | `?`, `q` | the keys, quit |
 

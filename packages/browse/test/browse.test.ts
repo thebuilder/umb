@@ -4,7 +4,7 @@ import http from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, beforeEach, test } from 'node:test'
-import { Client, loadCatalog } from '@thebuilder/umbraco-cli'
+import { Client, CliError, loadCatalog } from '@thebuilder/umbraco-cli'
 import { createTestApp } from 'tui'
 import { createBrowser } from '../src/app.ts'
 import { Site } from '../src/site.ts'
@@ -45,6 +45,9 @@ let server: http.Server
 let origin: string
 let requests: string[] = []
 let broken = ''
+/** What signing in to another site waits for, and fails with. */
+let gate: Promise<void> | undefined
+let refuse = ''
 /** What was sent in a PUT, by path. */
 let sent: { path: string; body: any }[] = []
 const types: Record<string, { editorAlias: string; values?: any[] }> = {
@@ -136,7 +139,8 @@ before(async () => {
 after(() => server.close())
 beforeEach(() => {
   requests = []
-  broken = ''
+  broken = refuse = ''
+  gate = undefined
   sent = []
   documents[about]!.values[0].value = 'About us'
   documents[about]!.variants[0].state = 'Published'
@@ -153,7 +157,13 @@ beforeEach(() => {
 async function open(size: { columns?: number; rows?: number } = {}, access: 'read' | 'write' = 'read') {
   const client = new Client({ name: 'test', origin, access, credentials: { clientId: 'x', clientSecret: 'y' } }, { quiet: true })
   const opened: string[] = []
-  const browser = createBrowser(new Site(client, await loadCatalog(client)), { title: 'test', open: async (url) => opened.push(url) > 0, copy: () => false, exit: () => opened.push('exit'), redraw: () => app.frame.redraw() })
+  const sites = ['test', 'live'].map((name) => ({ name, address: `https://${name}.example.com`, isDefault: name === 'test', signedIn: name === 'test' }))
+  const connect = async (name: string) => {
+    await gate
+    if (refuse) throw new CliError(refuse)
+    return () => void opened.push(`enter ${name}`)
+  }
+  const browser = createBrowser(new Site(client, await loadCatalog(client)), { title: 'test', open: async (url) => opened.push(url) > 0, copy: () => false, exit: () => opened.push('exit'), redraw: () => app.frame.redraw(), sites: () => sites, connect })
   const app = createTestApp({ ...browser, columns: 100, rows: 40, ...size })
   const settle = async () => {
     await browser.idle()
@@ -178,6 +188,10 @@ async function open(size: { columns?: number; rows?: number } = {}, access: 'rea
       app.press(key)
       await settle()
       return screen()
+    },
+    /** Presses keys while the site is still answering. */
+    meanwhile: (...keys: string[]) => {
+      for (const key of keys) app.press(key)
     },
     burst: async (...keys: string[]) => {
       for (const key of keys) app.press(key)
@@ -529,4 +543,35 @@ test('enter opens a file and a page address in the browser, and nothing but the 
   assert.match(await other.press('enter'), /Only web addresses open from here/)
   assert.deepEqual(other.opened, [])
   documents[home]!.values.shift()
+})
+
+test('u lists the sites and enter goes to another one', async () => {
+  const app = await open()
+  await app.press('u')
+  assert.match(app.screen(), /live {2}https:\/\/live\.example\.com {2}not signed in/)
+  await app.press('enter')
+  assert.deepEqual(app.opened, [], 'the site it is on already')
+  await app.press('u', 'down', 'enter')
+  assert.deepEqual(app.opened, ['enter live'])
+})
+
+test('a site that refuses keeps the old one on screen and says why', async () => {
+  const app = await open()
+  refuse = 'No credentials for live.'
+  await app.press('u', 'down', 'enter')
+  assert.match(app.screen(), /No credentials for live\./)
+  await app.press('escape')
+  assert.doesNotMatch(app.screen(), /No credentials/)
+  assert.match(app.screen(), /News/)
+  assert.deepEqual(app.opened, [])
+})
+
+test('escape while it connects means staying', async () => {
+  const app = await open()
+  let answer = () => {}
+  gate = new Promise((resolve) => (answer = resolve))
+  app.meanwhile('u', 'down', 'enter', 'escape')
+  answer()
+  await app.press('home')
+  assert.deepEqual(app.opened, [])
 })

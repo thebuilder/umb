@@ -12,7 +12,8 @@ function needTerminal(command: string) {
   }
 }
 
-export async function login(address: string | undefined, siteName: string | undefined) {
+/** Gives the name of the site in umb.json. */
+export async function login(address: string | undefined, siteName: string | undefined): Promise<string> {
   needTerminal('umb login')
   console.error(`Create an API user first: Users > Create > API user, then add client credentials to it.
 What its user group may do in Umbraco is what the agent may do.\n`)
@@ -31,6 +32,7 @@ What its user group may do in Umbraco is what the agent may do.\n`)
   const name = siteName ?? (await ask('Name for this site in umb.json', defaultAccess(origin) === 'read' ? 'live' : 'local'))
   const project = addToProject(name, origin)
   console.error(`\nSigned in to Umbraco ${version}.\nThe credentials are in ${store}, outside the project.\n${project} holds the address and is safe to commit.`)
+  return name
 }
 
 export async function setAccess(site: Site, level: Access) {
