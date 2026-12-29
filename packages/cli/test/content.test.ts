@@ -26,13 +26,14 @@ let forgets: string[] = []
 let requests: { method: string; path: string; body: string }[] = []
 let server: http.Server
 let origin: string
+/** What document/urls answers: the culture and the address of each published page. */
+let addresses: Record<string, [string | null, string][]> = {}
 let home: string
 
 function answer(method: string, url: URL, body: string): [number, unknown?] {
   const path = url.pathname.replace('/umbraco/management/api/v1/', '')
   const ids = url.searchParams.getAll('id')
   if (path === 'security/back-office/token') return [200, { access_token: 't', expires_in: 300 }]
-  if (path === 'server/information') return [200, { version: '18.4.0' }]
   if (path === `document-type/${teaser}` && method === 'PUT') {
     const sent = JSON.parse(body)
     type = { ...type, ...sent, containers: sent.containers.filter((c: any) => sent.properties.some((p: any) => p.container?.id === c.id)) }
@@ -47,6 +48,12 @@ function answer(method: string, url: URL, body: string): [number, unknown?] {
   }
   if (path === `document/${page}/published`) return live ? [200, live] : [404]
   if (path === `document/${page}/referenced-by`) return [200, { total: 1, items: [{ id: shared, name: 'Teaser' }] }]
+  if (path === 'server/information') return [200, { version: '18.4.0' }]
+  if (path === 'user/current') return [200, { name: 'Agent', isAdmin: true, allowedSections: [] }]
+  if (path === 'tree/document/root') return [200, { total: 2, items: [{ id: id(20), hasChildren: true }, { id: id(21), hasChildren: true }] }]
+  if (path === 'document/urls') return [200, ids.map((i) => ({ id: i, urlInfos: (addresses[i] ?? []).map(([culture, url]) => ({ culture, url })) }))]
+  if (path === 'tree/document/children' && url.searchParams.get('parentId') === id(20)) return [200, { total: 2, items: [{ id: page, hasChildren: false }, { id: id(22), hasChildren: false }] }]
+  if (path === 'tree/document/children' && url.searchParams.get('parentId') === id(21)) return [200, { total: 1, items: [{ id: id(23), hasChildren: false }] }]
   if (path === 'tree/document/children') return [200, { total: 2, items: [{ id: id(7), variants: [{ name: 'Below' }] }, { id: id(8), variants: [{ name: 'Lower' }] }] }]
   if (path === `document/${page}/referenced-descendants`) return [200, { total: 1, items: [{ id: id(7) }] }]
   if (path === `recycle-bin/document/${page}/original-parent`) return [200, { id: shared }]
@@ -70,6 +77,7 @@ before(async () => {
     for await (const chunk of request) body += chunk
     const url = new URL(request.url!, 'http://site')
     requests.push({ method: request.method!, path: url.pathname.replace('/umbraco/management/api/v1/', ''), body })
+    if (url.pathname.startsWith('/umbraco/delivery/')) return void response.writeHead(401).end()
     if (url.pathname.endsWith('/half')) {
       response.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' })
       response.write('{"a":')
@@ -85,6 +93,7 @@ after(() => server.close())
 beforeEach(() => {
   requests = []
   forgets = []
+  addresses = {}
   draft = { id: page, isTrashed: false, template: null, documentType: { id: 'page' }, values: [value('title', 'Old')], variants: [{ name: 'Page', culture: null, segment: null, state: 'Published' }] }
   live = structuredClone(draft)
   type = { id: teaser, alias: 'teaser', name: 'Teaser', compositions: [], containers: [], properties: [{ id: id(20), alias: 'heading', name: 'Heading', dataType: { id: id(21) } }] }
@@ -284,4 +293,32 @@ test('an element goes in a library folder', async () => {
 test('a picked field that is not there is named', async () => {
   const result = await umb(['find', 'bad', '--json', '--pick', 'items.nam'])
   assert.match(result.err, /Nothing here has "items\.nam"\. There is: id, name, state/)
+})
+
+test('a path finds its page when the Delivery API is private', async () => {
+  // Two sites on their own hosts. Both start at "/", and only the second has /news/.
+  addresses = { [id(20)]: [[null, 'https://one.example/']], [page]: [[null, 'https://one.example/bl%C3%A5-b%C3%A6r/']], [id(22)]: [[null, 'https://one.example/bl%C3%A5/']], [id(21)]: [[null, 'https://two.example/']], [id(23)]: [[null, 'https://two.example/news/']] }
+  const found = await umb(['get', '/Blå-bær', '--json'])
+  assert.equal(found.code, 0, found.err)
+  assert.equal(JSON.parse(found.out).id, page)
+  const missing = await umb(['set', '/blåbær/', 'title=x', '--yes'])
+  assert.equal(missing.code, 2)
+  assert.match(missing.err, /Nothing is published at \/blåbær\//)
+  assert.deepEqual(changes(), [])
+})
+
+test('a path that several pages have is refused, and a culture picks one', async () => {
+  addresses = { [id(20)]: [['en-US', '/en/']], [page]: [['en-US', '/en/about/'], ['da-DK', '/da/om/']], [id(21)]: [['en-US', '/']], [id(23)]: [['en-US', '/en/about/']] }
+  const both = await umb(['get', '/en/about'])
+  assert.equal(both.code, 2)
+  assert.match(both.err, new RegExp(`more than one page: ${page}, ${id(23)}`))
+  addresses[id(23)] = [['da-DK', '/en/about/']]
+  const one = await umb(['get', '/en/about', '--culture', 'en-US', '--json'])
+  assert.equal(JSON.parse(one.out).id, page, one.err)
+})
+
+test('status only blames an API key that was sent', async () => {
+  const none = await umb(['status'])
+  assert.match(none.out, /private\. Only "umb delivery" needs it/, none.err)
+  assert.match((await umb(['status'], { UMBRACO_API_KEY: 'old' })).out, /private, and it refused the API key\./)
 })

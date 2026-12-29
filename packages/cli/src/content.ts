@@ -58,9 +58,9 @@ export async function locate(client: Client, catalog: Catalog, reference: string
   let id = guid.exec(reference)?.[0]
   if (!id) {
     if (!path.startsWith('/')) throw new CliError(`"${reference}" is not an id or a path. Use "umb find ${reference}" to get the id.`)
-    const found = await deliveryItem(client, path, { culture: options.culture }, [404, 401])
-    if (!found) throw new CliError(`The Delivery API shows nothing published at ${path}${options.culture ? ` in ${options.culture}` : ''}. Use "umb find" or "umb tree" to get the id${options.culture ? '' : ', or add --culture for a path in another language'}.`)
-    id = found.id as string
+    // The Delivery API answers in one request. It can be off, or private without a key here, so the tree is next.
+    id = (await deliveryItem(client, path, { culture: options.culture }, [404, 401]))?.id ?? (await documentAt(client, path, options.culture))
+    if (!id) throw new CliError(`Nothing is published at ${path}${options.culture ? ` in ${options.culture}` : ''}. Use "umb find" or "umb tree" to get the id.`)
   }
   for (const kind of options.kinds ?? kinds) {
     if (!catalog.operations.some((o) => o.method === 'GET' && o.path === url(kind, '{id}'))) continue
@@ -68,6 +68,38 @@ export async function locate(client: Client, catalog: Catalog, reference: string
     if (reply.status === 200) return { kind, id, item: reply.data }
   }
   throw new CliError(`No ${(options.kinds ?? kinds).join(', ')} with id ${id}. For anything else, such as a type, find the operation with "umb api <words>".`)
+}
+
+/** The published document at a path, found by following the addresses down the tree. */
+async function documentAt(client: Client, path: string, culture: string | undefined): Promise<string | undefined> {
+  const plain = (address: string) => {
+    // Both sides go through the parser, so /blå and /bl%C3%A5 are the same.
+    const { pathname } = new URL(address, client.site.origin)
+    return pathname.toLowerCase().replace(/\/*$/, '/')
+  }
+  const wanted = plain(path)
+  const found = new Set<string>()
+  const walk = async (parentId: string | undefined): Promise<void> => {
+    const size = 50
+    for (let skip = 0, total = 1; skip < total; skip += size) {
+      const page = await client.get(`tree/document/${parentId ? 'children' : 'root'}`, { parentId, skip, take: size })
+      total = page.total
+      if (!page.items.length) return
+      const addresses: any[] = await client.get('document/urls', { id: page.items.map((i: any) => i.id) })
+      const below: string[] = []
+      for (const { id, urlInfos } of addresses) {
+        const paths = urlInfos.filter((u: any) => u.url && (!culture || !u.culture || u.culture.toLowerCase() === culture.toLowerCase())).map((u: any) => plain(u.url))
+        if (paths.includes(wanted)) found.add(id)
+        else if (paths.some((p: string) => wanted.startsWith(p)) && page.items.find((i: any) => i.id === id)?.hasChildren) below.push(id)
+      }
+      for (const id of below) await walk(id)
+      // Pages at the root can share a path on different hosts. Further down it is taken once.
+      if (parentId && found.size) return
+    }
+  }
+  await walk(undefined)
+  if (found.size > 1) throw new CliError(`${path} is the path of more than one page: ${[...found].join(', ')}. Use the id of the one you mean.`)
+  return [...found][0]
 }
 
 /** One published item from the Delivery API, by path or id. */

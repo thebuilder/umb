@@ -38,6 +38,12 @@ Set the first three together where nobody can sign in. They win over saved crede
 | `UMBRACO_API_KEY` | The Delivery API key, for drafts and private sites. Optional. |
 | `UMBRACO_ACCESS` | The [access level](/access). Optional. Without it a site that is not local gets `read`. |
 
+## A private Delivery API
+
+Only `umb delivery` needs access to it. Everything else goes through the Management API, paths included.
+
+`umb login` can store its API key. A site with [API OIDC](https://api-oidc.thebuilder.dk) may have no key, and then `umb get` shows the content instead.
+
 ## Certificates
 
 On `localhost`, `umb` accepts ASP.NET's development certificate without checking it. Everywhere else the certificate must be valid, and plain http is refused.

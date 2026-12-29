@@ -25,5 +25,8 @@ jobs:
       - run: pnpm verify --filter='./packages/*'
       - run: pnpm publish --recursive --access public
       - run: |
-          pnpm changeset tag
+          # Without a name and email git makes no tag, and changeset still says that it did.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          pnpm changeset git-tag
           git push --tags
