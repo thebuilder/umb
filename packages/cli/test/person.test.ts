@@ -5,6 +5,7 @@ import http from 'node:http'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, before, beforeEach, test } from 'node:test'
+import { stripVTControlCharacters } from 'node:util'
 
 // What only somebody at a terminal gets: a browser, and questions.
 let server: http.Server
@@ -13,6 +14,7 @@ let home: string
 
 before(async () => {
   server = http.createServer((request, response) => {
+    if (/swagger|openapi/.test(request.url!)) return void response.writeHead(404).end()
     const data = request.url!.includes('/token') ? { access_token: 't', expires_in: 300 } : { version: '18.4.0' }
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(data))
   })
@@ -28,11 +30,11 @@ beforeEach(() => {
 const umbJson = (sites: Record<string, string>) => writeFileSync(join(home, 'umb.json'), JSON.stringify({ default: Object.keys(sites)[0], sites }))
 const sites = () => JSON.parse(readFileSync(join(home, 'umb.json'), 'utf8')).sites
 
-const terminal = `data:text/javascript,${encodeURIComponent('for (const s of [process.stdin, process.stdout, process.stderr]) s.isTTY = true; process.stdin.setRawMode = () => process.stdin')}`
+const terminal = `data:text/javascript,${encodeURIComponent('for (const s of [process.stdin, process.stdout, process.stderr]) s.isTTY = true; process.stdout.columns = Number(process.env.COLUMNS) || undefined; process.stdin.setRawMode = () => process.stdin')}`
 
 /** Answers each question when it is asked. */
-function umb(args: string[], options: { answers?: [RegExp, string][]; env?: Record<string, string> } = {}): Promise<{ code: number; out: string; err: string }> {
-  const child = spawn(process.execPath, ['--import', terminal, join(import.meta.dirname, '../src/cli.ts'), ...args], {
+function umb(args: string[], options: { answers?: [RegExp, string][]; env?: Record<string, string>; piped?: boolean } = {}): Promise<{ code: number; out: string; err: string }> {
+  const child = spawn(process.execPath, [...(options.piped ? [] : ['--import', terminal]), join(import.meta.dirname, '../src/cli.ts'), ...args], {
     cwd: home,
     env: { PATH: `${join(home, 'bin')}${delimiter}${process.env.PATH}`, HOME: home, USERPROFILE: home, TMPDIR: home, XDG_CACHE_HOME: join(home, 'cache'), XDG_CONFIG_HOME: join(home, 'config'), NO_UPDATE_NOTIFIER: '1', ...options.env },
     stdio: 'pipe',
@@ -129,4 +131,26 @@ test('login suggests a free name, and takes over a name only after a yes', async
   umbJson({ local: other })
   await umb(['login', origin], { answers: [...signIn, [/Name for this site/, 'local'], [/Use the name/, 'y']] })
   assert.deepEqual(sites(), { local: origin })
+})
+
+const signedIn = () => ({ UMBRACO_BASE_URL: origin, UMBRACO_CLIENT_ID: 'x', UMBRACO_CLIENT_SECRET: 's', PAGER: 'cat' })
+
+test('api lines up its groups in as many columns as fit, and gives an agent one line for each API', async () => {
+  const wide = stripVTControlCharacters((await umb(['api'], { env: { ...signedIn(), COLUMNS: '100' } })).out).split('\n')
+  assert.match(wide[wide.indexOf('management') + 1]!, /^  Culture +1 {4}\S.* +\d+ {4}\S.* +\d+$/)
+  assert.ok(wide.includes('delivery'))
+  assert.ok(Math.max(...wide.map((l) => l.length)) <= 100)
+
+  const narrow = stripVTControlCharacters((await umb(['api'], { env: { ...signedIn(), COLUMNS: '45' } })).out).split('\n')
+  assert.match(narrow[narrow.indexOf('management') + 1]!, /^  Culture +1$/)
+  assert.match(narrow[narrow.indexOf('management') + 2]!, /^  Data Type +\d+$/)
+
+  const agent = await umb(['api'], { env: signedIn(), piped: true })
+  assert.match(agent.out, /^management: Culture \(1\), Data Type \(\d+\), .*\ndelivery: Content \(\d+\), Media \(\d+\)$/m)
+})
+
+test('help for an operation puts the fields of a long body on lines of their own', async () => {
+  const help = async (columns: string) => (await umb(['api', 'PostDocument', '--help'], { env: { ...signedIn(), COLUMNS: columns } })).out
+  assert.match(await help('80'), /^  \{\n(    .*\n)*    documentType: \{ id: uuid \}\n(    .*\n)*    values: \[\n      \{\n        culture\?: string \| null\n(        .*\n)*      \}\n    \]\n(    .*\n)*  \}$/m)
+  assert.match(await help('1000'), /^  \{ .*documentType: \{ id: uuid \}, .*values: \[\{ .* \}\].* \}$/m)
 })

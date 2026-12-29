@@ -235,7 +235,7 @@ export async function block(client: Client, catalog: Catalog, action: Action, ta
         const inside = Object.entries(r.values).flatMap(([alias, v]) => (v?.contentData?.length ? [`${alias}: ${v.contentData.length} blocks`] : []))
         return [`${'  '.repeat(r.depth ?? 0)}${r.block}`, `${r.type}${r.area ? dim(` in ${r.area}`) : ''}`, [oneLine(text.replace(/<[^>]+>/g, ' ').trim(), 50), ...inside.map(dim)].filter(Boolean).join('  '), dim(r.key)]
       })
-      return [...columns(lines), ...(lines.length ? [] : ['No blocks.']), dim(`It takes: ${allowed.join(', ') || 'no blocks'}`)].join('\n')
+      return [...columns(lines), ...(lines.length ? [] : ['No blocks.']), ...columns([[dim(`It takes: ${allowed.join(', ') || 'no blocks'}`)]])].join('\n')
     })
   }
 
