@@ -2,7 +2,7 @@ import { allows, CliError, editorUrl, type Kind, PlanChanged, type ProjectSite }
 import { type AppOptions, center, drawBox, type Frame, Input, type Key, matchesShortcut, mergeStyles, paint, type Rect, split, type StyleInput, text, Textarea, truncate, widthOf, wrap } from 'tui'
 import { type Editor, editorFor } from './editors.ts'
 import { clean, type Line, renderPage, stateOf, type Tone } from './page.ts'
-import { type Change, isReference, type Named, type Page, type PageValue, type Proposal, type Ref, type Result, type Site, type TreeItem, type Variant, variantIn } from './site.ts'
+import { type Change, isReference, type Named, type Page, type PageValue, type Proposal, type Ref, type Result, pageSize, type Site, type TreeItem, type Variant, variantIn } from './site.ts'
 
 interface Node extends TreeItem {
   depth: number
@@ -11,12 +11,19 @@ interface Node extends TreeItem {
   children?: Branch
 }
 
+/** A list in the tree. It has its full length from the first answer on, and its parts are read when they come on screen. */
 interface Branch {
-  nodes: Node[]
-  total: number
+  parent?: Node
+  /** By position. Empty where nothing is read yet, or where Umbraco left an item out. */
+  nodes: (Node | undefined)[]
+  /** The parts that are read or on their way, by number. */
+  parts: Map<number, Promise<void>>
+  done: Set<number>
+  /** The parts that could not be read. Enter tries again. */
+  failed: Set<number>
 }
 
-type Row = { node: Node } | { more: Branch; parent?: Node; depth: number }
+type Row = { node: Node } | { gap: Branch; part: number; depth: number }
 
 export interface Host {
   title: string
@@ -113,7 +120,7 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
   let switching: Switch | undefined
 
   // A page and a search each wait for their own pause, so that one does not call off the other.
-  const timers: { page?: NodeJS.Timeout; search?: NodeJS.Timeout } = {}
+  const timers: { page?: NodeJS.Timeout; search?: NodeJS.Timeout; tree?: NodeJS.Timeout } = {}
   const running = new Set<Promise<void>>()
   /** Runs something in the background and shows its error, if any. */
   const start = (work: () => Promise<void>) => {
@@ -142,48 +149,97 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     culture ??= cultures[0] ?? null
   }
 
-  async function more(of: Kind, branch: Branch, parent?: Node) {
-    const { items, total } = await site.children(of, parent?.id, branch.nodes.length)
-    for (const item of items) {
-      if (branch.nodes.some((n) => n.id === item.id)) continue
-      learnCultures(item.variants)
-      branch.nodes.push({ ...item, depth: parent ? parent.depth + 1 : 0, parent, open: false })
-    }
-    // An empty answer ends the list, whatever the total says.
-    branch.total = items.length ? total : branch.nodes.length
+  const newBranch = (parent?: Node): Branch => ({ parent, nodes: [], parts: new Map(), done: new Set(), failed: new Set() })
+
+  /** Reads one part of a list, once. */
+  function read(of: Kind, branch: Branch, part: number): Promise<void> {
+    const known = branch.parts.get(part)
+    if (known) return known
+    branch.failed.delete(part)
+    const run = (async () => {
+      const { items, total } = await site.children(of, branch.parent?.id, part * pageSize)
+      // The rows below move when a list gets its length, so stay on the same item and not on the same row.
+      const row = rows()[selected]
+      branch.nodes.length = total
+      branch.done.add(part)
+      for (const [i, item] of items.entries()) {
+        // The list can have moved since another part was read.
+        if (part * pageSize + i >= total || branch.nodes.some((n) => n?.id === item.id)) continue
+        learnCultures(item.variants)
+        branch.nodes[part * pageSize + i] = { ...item, depth: branch.parent ? branch.parent.depth + 1 : 0, parent: branch.parent, open: false }
+      }
+      if (row && 'node' in row) selected = Math.max(0, rows().findIndex((r) => 'node' in r && r.node === row.node))
+      else if (row && !shown) select(selected, 0)
+    })()
+    branch.parts.set(part, run)
+    run.catch(() => {
+      branch.parts.delete(part)
+      branch.failed.add(part)
+    })
+    return run
   }
 
   async function expand(node: Node) {
     node.open = true
-    if (node.children) return
-    const branch: Branch = { nodes: [], total: 0 }
-    await more(node.kind, branch, node)
-    node.children = branch
+    node.children ??= newBranch(node)
+    try {
+      await read(node.kind, node.children, 0)
+    } catch (error) {
+      node.open = false
+      node.children = undefined
+      throw error
+    }
   }
 
   function rows(): Row[] {
     const list: Row[] = []
-    const walk = (branch: Branch, parent?: Node) => {
-      for (const node of branch.nodes) {
-        list.push({ node })
-        if (node.open && node.children) walk(node.children, node)
+    const walk = (branch: Branch) => {
+      const depth = branch.parent ? branch.parent.depth + 1 : 0
+      if (!branch.done.size) list.push({ gap: branch, part: 0, depth })
+      for (let i = 0; i < branch.nodes.length; i++) {
+        const node = branch.nodes[i]
+        const part = Math.floor(i / pageSize)
+        if (node) {
+          list.push({ node })
+          if (node.open && node.children) walk(node.children)
+        } else if (!branch.done.has(part)) list.push({ gap: branch, part, depth })
       }
-      if (branch.total > branch.nodes.length) list.push({ more: branch, parent, depth: parent ? parent.depth + 1 : 0 })
     }
     const root = trees[kind]
-    if (root) walk(root)
+    if (root?.done.size) walk(root)
     return list
+  }
+
+  /** What the last pause in moving through the tree waits to read. */
+  let waiting = ''
+  /** Reads the parts of long lists that are on screen, once the tree stands still. */
+  function fill(visible: Row[]) {
+    const wanted = new Map<string, { gap: Branch; part: number }>()
+    for (const row of visible) if ('gap' in row && !row.gap.parts.has(row.part) && !row.gap.failed.has(row.part)) wanted.set(`${row.gap.parent?.id}/${row.part}`, row)
+    const key = [...wanted.keys()].join()
+    if (key === waiting) return
+    waiting = key
+    clearTimeout(timers.tree)
+    timers.tree = undefined
+    const of = kind
+    if (key) {
+      soon('tree', 60, async () => {
+        waiting = ''
+        await Promise.all([...wanted.values()].map(({ gap, part }) => read(of, gap, part)))
+      })
+    }
   }
 
   async function loadTree() {
     const of = kind
     if (trees[of]) return
-    const branch: Branch = { nodes: [], total: 0 }
-    await more(of, branch)
+    const branch = newBranch()
+    await read(of, branch, 0)
     trees[of] = branch
+    if (kind === of && !shown) select(0, 0)
+    host.redraw()
     // The first root is almost always the site itself, so show what is in it.
     if (branch.nodes[0]?.hasChildren) await expand(branch.nodes[0])
-    if (kind === of && !shown) select(0, 0)
   }
 
   /** Looks up the names a page shows. Another language can show others. */
@@ -251,9 +307,12 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
       let branch = trees[ref.kind]
       let node: Node | undefined
       for (const id of path) {
-        // A long list comes in parts. Give up after ten, the page itself is on screen anyway.
-        for (let i = 0; branch && i < 10 && !branch.nodes.some((n) => n.id === id) && branch.total > branch.nodes.length; i++) await more(ref.kind, branch, node)
-        node = branch?.nodes.find((n) => n.id === id)
+        const here = () => branch?.nodes.find((n) => n?.id === id)
+        if (branch && !here()) {
+          const at = await site.position({ kind: ref.kind, id })
+          if (at !== undefined) await read(ref.kind, branch, Math.floor(at / pageSize))
+        }
+        node = here()
         if (!node) return
         if (id !== ref.id) await expand(node)
         branch = node.children
@@ -411,8 +470,8 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     const read = await site.page(ref)
     const update = (branch: Branch | undefined) => {
       for (const node of branch?.nodes ?? []) {
-        if (node.id === ref.id) node.variants = read.variants
-        update(node.children)
+        if (node?.id === ref.id) node.variants = read.variants
+        update(node?.children)
       }
     }
     update(trees[ref.kind])
@@ -490,15 +549,11 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     else if (key.name === 'pagedown') select(selected + treeRows)
     else if (key.name === 'home') select(0)
     else if (key.name === 'end') select(list.length - 1)
-    else if (row && 'more' in row && (key.name === 'enter' || key.name === 'right')) {
-      start(async () => {
-        await more(kind, row.more, row.parent)
-        select(selected)
-      })
-    } else if (key.name === 'right' && node?.hasChildren && !node.open) start(() => expand(node))
+    else if (row && 'gap' in row && (key.name === 'enter' || key.name === 'right')) start(() => read(kind, row.gap, row.part))
+    else if (key.name === 'right' && node?.hasChildren && !node.open) start(() => expand(node))
     else if (key.name === 'left' && node?.open) node.open = false
     else if (key.name === 'left') {
-      const parent = node ? node.parent : row && 'more' in row ? row.parent : undefined
+      const parent = node ? node.parent : row && 'gap' in row ? row.gap.parent : undefined
       if (parent) select(list.findIndex((r) => 'node' in r && r.node === parent))
     } else if (key.name === 'enter' || key.name === 'right' || key.name === 'tab') {
       if (shown) visit(shown)
@@ -628,10 +683,12 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     const list = rows()
     if (!list.length) return draw(frame, rect, rect.y, [[trees[kind] ? `There is no ${nouns[kind]} here.` : 'Reading...', 'muted']])
     treeTop = keepInView(selected, treeTop, rect.rows, list.length)
-    for (const [i, row] of list.slice(treeTop, treeTop + rect.rows).entries()) {
+    const visible = list.slice(treeTop, treeTop + rect.rows)
+    fill(visible)
+    for (const [i, row] of visible.entries()) {
       const mark = treeTop + i === selected ? (focus === 'tree' && !search ? 'on' : 'off') : undefined
-      if ('more' in row) {
-        draw(frame, rect, rect.y + i, [[`${'  '.repeat(row.depth)}  … ${row.more.total - row.more.nodes.length} more`, 'muted']], mark)
+      if ('gap' in row) {
+        draw(frame, rect, rect.y + i, [[`${'  '.repeat(row.depth)}  ${row.gap.failed.has(row.part) ? 'Not read. Enter tries again.' : '…'}`, 'muted']], mark)
         continue
       }
       const { node } = row
@@ -834,7 +891,7 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     keys,
     /** Resolves when nothing is being read, for tests. */
     idle: async () => {
-      while (timers.page || timers.search || running.size) {
+      while (timers.page || timers.search || timers.tree || running.size) {
         await Promise.all(running)
         await new Promise((resolve) => setTimeout(resolve, 5))
       }
