@@ -6,7 +6,7 @@ import { type Client, managementApi, type Query } from './client.ts'
 import { assertLinksExist, expand, incompleteBlocks, lost, mismatches, shortForm } from './check.ts'
 import { projectSite } from './config.ts'
 import { CliError, Exit } from './errors.ts'
-import { apply, type WriteOptions } from './plan.ts'
+import { apply, say, type WriteOptions } from './plan.ts'
 import { type ContentType, each, Model, valueSchemas } from './schema.ts'
 import { bold, clean, columns, dim, oneLine, state } from './style.ts'
 import { type Assignment, change, diff, parseAssignment } from './values.ts'
@@ -329,7 +329,7 @@ export async function set(client: Client, catalog: Catalog, target: Target, args
 
   const details = diff(before, after)
   if (!details.length) {
-    console.log('Nothing to change: it already has these values.')
+    say(options, 'Nothing to change: it already has these values.')
     return
   }
   const cultures = options.publish ? culturesToPublish(item, options.culture, touched) : []
@@ -349,14 +349,15 @@ export async function set(client: Client, catalog: Catalog, target: Target, args
       path: url(kind, id),
       options: { json: after },
       details: [...details, ...(warnings.length ? ['', ...warnings] : []), ...along, ...notes],
-      fingerprint: [after, cultures, along],
+      // The old values count too, so a plan does not overwrite what somebody else wrote after it was made.
+      fingerprint: [before, after, cultures, along],
     },
     options,
   )
   if (!done) return
   if (changes.length) await assertKept(client, kind, id, changes, after.values)
   if (options.publish) await publishNow(client, kind, id, cultures, 'It is saved as a draft.')
-  console.log(`${options.publish ? 'Saved and published' : 'Saved'} "${name}" (${id}).${options.publish || kind === 'media' ? '' : ` It is a draft until you run: umb publish ${id}`}${options.done ? `\n${options.done}` : ''}`)
+  say(options, `${options.publish ? 'Saved and published' : 'Saved'} "${name}" (${id}).${options.publish || kind === 'media' ? '' : ` It is a draft until you run: umb publish ${id}`}${options.done ? `\n${options.done}` : ''}`)
 }
 
 const describeCultures = (cultures: (string | null)[]) => (cultures[0] === null ? 'it' : cultures.join(', '))
@@ -456,7 +457,7 @@ export async function publish(client: Client, target: Target, options: ContentOp
   const varies = item.variants.some((v: any) => v.culture)
   const cultures: (string | null)[] = options.culture && varies ? [cultureOf(item, options.culture)] : [...new Set<string | null>(drafts)]
   if (!cultures.length) {
-    console.log('Nothing to publish: there are no unpublished changes.')
+    say(options, 'Nothing to publish: there are no unpublished changes.')
     return
   }
   const name = nameOf(item)
@@ -465,7 +466,7 @@ export async function publish(client: Client, target: Target, options: ContentOp
   const changed = options.yes && options.plan === undefined ? [] : await unpublished(client, kind, target, cultures)
   const details = changed ?? ['It is not live yet, so all of it goes live.']
   const done = await apply(client, { title, method: 'PUT', path: url(kind, `${id}/publish`), options: { json: publishBody(cultures) }, details, fingerprint: [cultures, item.values, item.variants.map((v: any) => v.name), details] }, options)
-  if (done) console.log(`Published "${name}" (${id}).`)
+  if (done) say(options, `Published "${name}" (${id}).`)
 }
 
 export async function unpublish(client: Client, catalog: Catalog, target: Target, options: ContentOptions) {

@@ -1,7 +1,8 @@
 # Umbraco Browse
 
 Browse an Umbraco site in the terminal: the content tree on the left, the page on the right, and search. It
-shows drafts, follows pickers by name, and reads blocks in their layout order. It changes nothing.
+shows drafts, follows pickers by name, and reads blocks in their layout order. You can change simple values and
+publish.
 
 It needs Node.js 24 or later and Umbraco 17, 18 or 19.
 
@@ -17,7 +18,9 @@ picks another site in `umb.json`. Installed globally next to `umb`, it also star
 | --- | --- |
 | up, down | move, or scroll the page |
 | right, left | open and close, or go to the page and back |
-| enter | go to the page, or follow the link you are on |
+| enter | go to the page, or follow the link you are on. A file or a web address opens in your browser |
+| `e` | edit the value you are on |
+| `p` | publish the page, in the language on screen |
 | backspace | back to where you were |
 | `s` | search by name, or paste an address, a backoffice link or an id to go there. `/` and ctrl+k do the same |
 | `m` | switch between content, media and the library |
@@ -26,6 +29,10 @@ picks another site in `umb.json`. Installed globally next to `umb`, it also star
 | `c` | copy its id |
 | `r` | read it all again |
 | `?`, `q` | the keys, quit |
+
+`e` edits text, numbers, yes or no, dates and lists of options. You see the old and the new value before it is saved
+as a draft. Blocks, rich text and pickers are left to the backoffice. A site with `read` access cannot be changed:
+`umb access write` allows it.
 
 Search starts with the pages you opened last, so `s` and enter goes back to the one before.
 

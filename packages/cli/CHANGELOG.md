@@ -1,5 +1,11 @@
 # @thebuilder/umbraco-cli
 
+## 0.1.3
+
+### Patch Changes
+
+- A plan also covers the old values, so `--yes --plan <id>` stops when somebody else changed the same value after the plan was made.
+
 ## 0.1.2
 
 ### Patch Changes

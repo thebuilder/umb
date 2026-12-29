@@ -22,6 +22,16 @@ export interface WriteOptions {
   yes?: boolean
   plan?: string
   noInput?: boolean
+  /** For a program that draws the screen itself, such as umb browse: it gets the plan with its id, and nothing is printed. */
+  show?: (plan: Plan, id: string) => void
+}
+
+/** The plan somebody agreed to is not what would happen now. */
+export class PlanChanged extends CliError {}
+
+/** Prints what was done, unless another program shows it. */
+export const say = (options: WriteOptions, text: string) => {
+  if (!options.show) console.log(text)
 }
 
 const fingerprint = (client: Client, plan: Plan) =>
@@ -42,9 +52,10 @@ export async function apply(client: Client, plan: Plan, options: WriteOptions): 
     return client.request(plan.method, plan.path, plan.options)
   }
   if (options.plan !== undefined && options.plan !== id) {
-    throw new CliError(`The plan is now ${id}, not ${options.plan}. Something changed since. Run it without --yes and look again.`)
+    throw new PlanChanged(`The plan is now ${id}, not ${options.plan}. Something changed since. Run it without --yes and look again.`)
   }
   if (!options.yes) {
+    if (options.show) return void options.show(plan, id)
     console.log([bold(clean(plan.title)), `on ${client.site.name} (${client.site.origin})`, '', ...(plan.details ?? []).map((line) => diffLine(clean(line))), ...(plan.details?.length ? [''] : [])].join('\n'))
     if (!options.noInput && process.stdin.isTTY && process.stdout.isTTY) {
       if (await confirm('Do it?')) return send()

@@ -13,7 +13,7 @@ import { Site } from '../src/site.ts'
 const id = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`
 const [home, about, news, contact, photo] = [1, 2, 3, 4, 5].map(id) as [string, string, string, string, string]
 const one = (name: string, state = 'Published') => [{ name, culture: null, segment: null, state }]
-const documents: Record<string, { parent?: string; variants: any[]; values: any[] }> = {
+const documents: Record<string, { type?: string; parent?: string; variants: any[]; values: any[] }> = {
   [home]: {
     variants: one('Home', 'PublishedPendingChanges'),
     values: [
@@ -31,6 +31,7 @@ const documents: Record<string, { parent?: string; variants: any[]; values: any[
     ],
   },
   [about]: {
+    type: id(31),
     parent: home,
     variants: [{ name: 'About', culture: 'en-US', segment: null, state: 'Published' }, { name: 'Om os', culture: 'da-DK', segment: null, state: 'Draft' }],
     values: [{ alias: 'title', culture: 'en-US', value: 'About us' }, { alias: 'title', culture: 'da-DK', value: 'Hvem vi er' }, { alias: 'see', culture: 'da-DK', editorAlias: 'Umbraco.ContentPicker', value: contact }],
@@ -44,17 +45,34 @@ let server: http.Server
 let origin: string
 let requests: string[] = []
 let broken = ''
+/** What was sent in a PUT, by path. */
+let sent: { path: string; body: any }[] = []
+const types: Record<string, { editorAlias: string; values?: any[] }> = {
+  text: { editorAlias: 'Umbraco.TextBox' },
+  lines: { editorAlias: 'Umbraco.TextArea' },
+  number: { editorAlias: 'Umbraco.Integer' },
+  toggle: { editorAlias: 'Umbraco.TrueFalse' },
+  date: { editorAlias: 'Umbraco.DateTime', values: [{ alias: 'format', value: 'YYYY-MM-DD HH:mm:ss' }] },
+  day: { editorAlias: 'Umbraco.DateOnly' },
+  hour: { editorAlias: 'Umbraco.TimeOnly' },
+  moment: { editorAlias: 'Umbraco.DateTimeUnspecified' },
+  level: { editorAlias: 'Umbraco.DropDown.Flexible', values: [{ alias: 'multiple', value: false }, { alias: 'items', value: ['Easy', 'Hard'] }] },
+  topics: { editorAlias: 'Umbraco.CheckBoxList', values: [{ alias: 'items', value: ['Bike', 'City', 'Sea'] }] },
+  blocks: { editorAlias: 'Umbraco.BlockList' },
+}
+const property = (alias: string, dataType: string, variesByCulture = false) => ({ alias, name: `The ${alias}`, variesByCulture, dataType: { id: dataType } })
+const form = id(6)
 
 const treeItem = (key: string) => ({ id: key, variants: documents[key]!.variants, hasChildren: Object.values(documents).some((d) => d.parent === key) })
 
-function answer(url: URL): [number, unknown] {
+function answer(url: URL, method = 'GET', body?: any): [number, unknown?] {
   const path = url.pathname.replace('/umbraco/management/api/v1/', '')
   const ids = url.searchParams.getAll('id')
   if (path === 'security/back-office/token') return [200, { access_token: 't', expires_in: 300 }]
   if (path === 'server/information') return [200, { version: '18.4.0' }]
   if (path === broken) return [403, { title: 'Forbidden' }]
   if (path === 'tree/document/root' || path === 'tree/document/children') {
-    const all = Object.keys(documents).filter((k) => documents[k]!.parent === (url.searchParams.get('parentId') ?? undefined))
+    const all = Object.keys(documents).filter((k) => k !== form && documents[k]!.parent === (url.searchParams.get('parentId') ?? undefined))
     const skip = Number(url.searchParams.get('skip'))
     return [200, { total: all.length, items: all.slice(skip, skip + Number(url.searchParams.get('take'))).map(treeItem) }]
   }
@@ -75,22 +93,41 @@ function answer(url: URL): [number, unknown] {
   }
   if (path === 'item/media/ancestors') return [200, ids.map((k) => ({ id: k, ancestors: [] }))]
   if (url.pathname === '/umbraco/delivery/api/v2/content/item/about-us') return [200, { id: about }]
+  if (path === `document-type/${id(20)}`) return [200, { id: id(20), alias: 'page', compositions: [], properties: [] }]
+  if (path === `document-type/${id(30)}`) return [200, { id: id(30), alias: 'form', variesByCulture: false, compositions: [], properties: Object.keys(types).map((t) => property(t, t)) }]
+  if (path === `document-type/${id(31)}`) return [200, { id: id(31), alias: 'about', variesByCulture: true, compositions: [], properties: [property('title', 'text', true)] }]
+  if (path === `media-type/${id(21)}`) return [200, { id: id(21), alias: 'Image', compositions: [], properties: [] }]
+  if (path.startsWith('data-type/') && types[path.slice(10)]) return [200, types[path.slice(10)]]
+  if (path === 'data-type/schemas/batch') return [200, { items: [] }]
+  const [, target = '', action] = path.split('/')
+  if (method === 'PUT' && path.startsWith('document/') && documents[target]) {
+    if (action === 'validate') return [200]
+    sent.push({ path: path.replace(target, 'x'), body })
+    if (!action) documents[target].values = body.values.map((v: any) => ({ editorAlias: 'x', ...v }))
+    const state = action === 'publish' ? 'Published' : 'PublishedPendingChanges'
+    const cultures = body.publishSchedules?.map((s: any) => s.culture)
+    documents[target].variants = documents[target].variants.map((v: any) => (!cultures || cultures.includes(v.culture) ? { ...v, state } : v))
+    return [200]
+  }
+  if (action === 'published' && documents[target]) return [200, { variants: documents[target].variants, values: [{ alias: 'title', culture: 'en-US', segment: null, value: 'Before' }] }]
   if (path === 'item/document-type') return [200, [{ id: id(20), name: 'Teaser' }]]
   if (path === 'item/media-type') return [200, [{ id: id(21), name: 'Image' }]]
   if (path === 'item/document/search') return [200, { total: url.searchParams.get('query') === 'many' ? 84 : 1, items: [{ id: id(249), variants: one('Story 249') }] }]
   if (path === 'item/media/search') return [200, { total: 1, items: [{ id: photo, variants: one('Harbour photo') }] }]
   if (path === 'item/element/search') return [200, { total: 0, items: [] }]
   const document = documents[path.replace('document/', '')]
-  if (document) return [200, { id: path.replace('document/', ''), documentType: { id: id(20) }, isTrashed: false, variants: document.variants, values: document.values.map((v) => ({ culture: null, segment: null, ...v })) }]
+  if (document) return [200, { id: path.replace('document/', ''), documentType: { id: document.type ?? id(20) }, isTrashed: false, variants: document.variants, values: document.values.map((v) => ({ culture: null, segment: null, ...v })) }]
   return [404, { title: 'Not found' }]
 }
 
 before(async () => {
   process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), 'umb-browse-'))
-  server = http.createServer((request, response) => {
+  server = http.createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
     const url = new URL(request.url!, 'http://site')
     requests.push(`${request.method} ${url.pathname}${url.search}`)
-    const [status, data] = answer(url)
+    const [status, data] = answer(url, request.method, /json/.test(request.headers['content-type'] ?? '') && body ? JSON.parse(body) : undefined)
     response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data))
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -100,10 +137,21 @@ after(() => server.close())
 beforeEach(() => {
   requests = []
   broken = ''
+  sent = []
+  documents[about]!.values[0].value = 'About us'
+  documents[about]!.variants[0].state = 'Published'
+  documents[form] = {
+    type: id(30),
+    variants: one('A form'),
+    values: [
+      { alias: 'text', value: 'Old' }, { alias: 'lines', value: 'One\r\nTwo' }, { alias: 'number', value: 4 }, { alias: 'toggle', value: true }, { alias: 'date', value: '2027-06-23 20:00:00' },
+      { alias: 'level', value: ['Easy'] }, { alias: 'topics', value: ['City'] }, { alias: 'blocks', value: { layout: {}, contentData: [] } },
+    ],
+  }
 })
 
-async function open(size: { columns?: number; rows?: number } = {}) {
-  const client = new Client({ name: 'test', origin, access: 'read', credentials: { clientId: 'x', clientSecret: 'y' } }, { quiet: true })
+async function open(size: { columns?: number; rows?: number } = {}, access: 'read' | 'write' = 'read') {
+  const client = new Client({ name: 'test', origin, access, credentials: { clientId: 'x', clientSecret: 'y' } }, { quiet: true })
   const opened: string[] = []
   const browser = createBrowser(new Site(client, await loadCatalog(client)), { title: 'test', open: async (url) => opened.push(url) > 0, copy: () => false, exit: () => opened.push('exit'), redraw: () => app.frame.redraw() })
   const app = createTestApp({ ...browser, columns: 100, rows: 40, ...size })
@@ -330,8 +378,155 @@ test('a small terminal shows one pane at a time', async () => {
   assert.doesNotMatch(app.screen(), /▾ Home/)
 })
 
-test('never sends anything but reads', async () => {
+test('sends nothing but reads until a change is accepted', async () => {
+  const app = await open({}, 'write')
+  await app.press('down', 'enter', 'r', 'm', 'm', 'l', 'o', '?', 'x', 'left', 'e', 'e', 'escape', 'escape', 'p', 'escape')
+  assert.deepEqual(requests.filter((r) => !r.startsWith('GET ') && !r.endsWith('/security/back-office/token') && !r.endsWith('/validate')), [])
+})
+
+/** Opens the form and goes to one of its values. */
+async function onValue(alias: string, access: 'read' | 'write' = 'write') {
+  const app = await open({}, access)
+  await app.paste(form)
+  await app.press('home')
+  for (let i = 0; i < 40 && !app.marked().startsWith(alias); i++) await app.press('down')
+  assert.ok(app.marked().startsWith(alias), `${alias} is on the page`)
+  return app
+}
+const clear = Array.from({ length: 25 }, () => 'backspace')
+const saved = (alias: string) => sent.find((s) => s.path === 'document/x')?.body.values.find((v: any) => v.alias === alias)?.value
+
+test('edits a text, shows the old and the new, and saves a draft', async () => {
+  const app = await onValue('text')
+  assert.match(await app.press('e'), /The text[^]*Old/)
+  const plan = await app.quickly(' and new', 'enter')
+  assert.match(plan, /- "Old"[^]*\+ "Old and new"/)
+  assert.deepEqual(sent, [], 'nothing is sent before it is accepted')
+  const after = await app.press('enter')
+  assert.equal(saved('text'), 'Old and new')
+  assert.equal(saved('number'), 4, 'the rest goes along unchanged')
+  assert.match(after, /text +Old and new/)
+  assert.match(after, /◐ Published, with unpublished changes/)
+  assert.match(after, /Saved as a draft/)
+  assert.equal(sent.length, 1, 'it is not published')
+})
+
+test('a number, a date, a choice and several choices are stored the way Umbraco has them', async () => {
+  const cases: [string, string, unknown][] = [['number', '12', 12], ['date', '2027-07-01 8:30', '2027-07-01 08:30:00'], ['number', '', null], ['day', '2027-7-1', { date: '2027-07-01', timeZone: null }], ['hour', '8:30', { date: '08:30:00', timeZone: null }], ['moment', '2027-07-01 08:30', { date: '2027-07-01T08:30:00', timeZone: null }]]
+  for (const [alias, typed, value] of cases) {
+    sent = []
+    const app = await onValue(alias)
+    await app.press('e', ...clear)
+    await app.quickly(typed, 'enter')
+    await app.press('enter')
+    assert.deepEqual(saved(alias), value, alias)
+  }
+  const picks: [string, string[], unknown][] = [['toggle', ['down'], false], ['level', ['down'], ['Hard']], ['level', ['up'], []], ['topics', ['space', 'down', 'space'], ['Sea']]]
+  for (const [alias, keys, value] of picks) {
+    sent = []
+    documents[form]!.values.find((v) => v.alias === alias).value = { toggle: true, level: ['Easy'], topics: ['City'] }[alias]
+    const app = await onValue(alias)
+    await app.press('e', ...keys, 'enter', 'enter')
+    assert.deepEqual(saved(alias), value, alias)
+  }
+})
+
+test('text that does not fit is refused where it was typed', async () => {
+  for (const [alias, typed, wrong] of [['number', '4x', /not a whole number/], ['date', '2027-06-31', /such as 2027-06-23/]] as const) {
+    const app = await onValue(alias)
+    await app.press('e', ...clear)
+    assert.match(await app.quickly(typed, 'enter'), wrong)
+  }
+  assert.deepEqual(sent, [])
+})
+
+test('opening and leaving a value with Windows line ends changes nothing', async () => {
+  const app = await onValue('lines')
+  assert.match(await app.press('e'), /One[^]*Two/)
+  assert.doesNotMatch(await app.press('enter'), /The lines/)
+  assert.deepEqual(sent, [])
+})
+
+test('keys are text while typing', async () => {
+  const app = await onValue('text')
+  await app.press('e')
+  assert.match(await app.type(' qps'), /Old qps/)
+  assert.deepEqual(app.opened, [])
+  assert.doesNotMatch(await app.press('escape'), /Old qps/)
+})
+
+test('a value that changed in Umbraco since is shown again before it is overwritten', async () => {
+  const app = await onValue('text')
+  await app.press('e')
+  await app.quickly('er', 'enter')
+  documents[form]!.values.find((v) => v.alias === 'text').value = 'Theirs'
+  const again = await app.press('enter')
+  assert.deepEqual(sent, [])
+  assert.match(again, /changed in Umbraco in the meantime[^]*/)
+  assert.match(again, /- "Theirs"[^]*\+ "Older"/)
+  await app.press('enter')
+  assert.equal(saved('text'), 'Older')
+})
+
+test('a value that was never filled in is on the page and can be edited', async () => {
+  documents[form]!.values.shift()
+  const app = await onValue('text')
+  assert.match(app.marked(), /^text +empty$/)
+  await app.press('e')
+  assert.match(await app.quickly('First', 'enter'), /\│ \+ "First" +\│/)
+  await app.press('enter')
+  assert.equal(saved('text'), 'First')
+})
+
+test('the values keep the order of the type, and the mark stays on the one that was changed', async () => {
+  documents[form]!.values.reverse()
+  const app = await onValue('level')
+  const order = (screen: string) => Object.keys(types).toSorted((a, b) => screen.search(new RegExp(` ${a} `)) - screen.search(new RegExp(` ${b} `)))
+  assert.deepEqual(order(app.screen()), Object.keys(types))
+  await app.press('e', 'down', 'enter', 'enter')
+  assert.match(app.marked(), /^level +Hard$/)
+  // From the second line of a text that ends up with one.
+  const lines = await onValue('lines')
+  await lines.press('down', 'e', ...clear)
+  await lines.quickly('Short', 'enter')
+  await lines.press('enter')
+  assert.match(lines.marked(), /^lines +Short$/)
+})
+
+test('blocks and text with hidden characters are left to the backoffice', async () => {
+  assert.match(await (await onValue('blocks')).press('e'), /blocks needs the backoffice/)
+  documents[form]!.values[0].value = 'a\u001b[2Jb'
+  assert.match(await (await onValue('text')).press('e'), /text needs the backoffice/)
+})
+
+test('a site with read access cannot be changed', async () => {
+  const app = await onValue('text', 'read')
+  assert.match(await app.press('e'), /read-only[^]*umb access write/)
+  assert.match(await app.press('p'), /read-only/)
+  assert.deepEqual(sent, [])
+})
+
+test('publishes the language on screen, after showing what goes live', async () => {
+  documents[about]!.variants[0].state = 'PublishedPendingChanges'
+  const app = await open({}, 'write')
+  assert.match(await app.press('down', 'p'), /Publish About, en-US[^]*- "Before"[^]*\+ "About us"/)
+  assert.deepEqual(sent, [])
+  assert.match(await app.press('enter'), /● Published/)
+  assert.deepEqual(sent, [{ path: 'document/x/publish', body: { publishSchedules: [{ culture: 'en-US', schedule: null }] } }])
+  assert.match(await app.press('p'), /nothing new to publish/)
+})
+
+test('enter opens a file and a page address in the browser, and nothing but the web', async () => {
   const app = await open()
-  await app.press('down', 'enter', 'r', 'm', 'm', 'l', 'o', '?', 'x', 'left')
-  assert.deepEqual(requests.filter((r) => !r.startsWith('GET ') && !r.endsWith('/security/back-office/token')), [])
+  await app.press('right', 'down', 'down', 'enter')
+  await app.press('m', 'enter', 'home')
+  for (let i = 0; i < 20 && !app.marked().startsWith('umbracoFile'); i++) await app.press('down')
+  await app.press('enter')
+  assert.deepEqual(app.opened, [`${origin}/url-of-1/`, `${origin}/media/x/harbour.jpg`])
+  documents[home]!.values.unshift({ alias: 'bad', editorAlias: 'Umbraco.MultiUrlPicker', value: [{ name: 'Click', url: 'file:///etc/passwd' }] })
+  const other = await open()
+  await other.press('right', 'down', 'down', 'down', 'down', 'down')
+  assert.match(await other.press('enter'), /Only web addresses open from here/)
+  assert.deepEqual(other.opened, [])
+  documents[home]!.values.shift()
 })

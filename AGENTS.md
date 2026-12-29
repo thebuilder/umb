@@ -27,7 +27,9 @@ co-author trailers in commits or pull requests.
 
 ## packages/browse
 
-- It only reads. `src/site.ts` holds every request it makes.
+- `src/site.ts` holds every request it makes. It changes content only through the CLI's `set` and `publish`, with a
+  plan that a person has seen and accepted.
+- `src/editors.ts` says how a data type is edited and stored. An editor that is not there is left to the backoffice.
 - `src/page.ts` turns values into lines, `src/app.ts` has the state, the drawing and the keys.
 - [tui](https://github.com/vercel-labs/tui) is experimental, so its version is exact. It depends on a 587 MB
   compiler that we don't use: `pnpm-workspace.yaml` leaves it out and the build bundles tui into `dist`, so it

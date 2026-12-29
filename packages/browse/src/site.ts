@@ -1,4 +1,4 @@
-import { type Catalog, CliError, type Client, Exit, type Kind, kinds, locate, managementApi } from '@thebuilder/umbraco-cli'
+import { type Catalog, CliError, type Client, Exit, type Kind, kinds, loadType, locate, managementApi, publish, set } from '@thebuilder/umbraco-cli'
 
 export interface Ref {
   kind: Kind
@@ -18,12 +18,39 @@ export interface TreeItem extends Ref {
   isFolder: boolean
 }
 
+export interface PageValue {
+  alias: string
+  editorAlias?: string
+  culture: string | null
+  segment: string | null
+  value: unknown
+}
+
+/** A property of the page's type. */
+export interface Property {
+  alias: string
+  name: string
+  variesByCulture: boolean
+  dataType: { id: string }
+}
+
+/** What can be done to an item: give one value a new content, or publish it. */
+export type Change = { field: PageValue; value: unknown } | { publish: string | null }
+
+/** A change that waits for a yes. The id stands for the item as it is now. */
+export interface Proposal {
+  id: string
+  details: string[]
+}
+
 export interface Page extends Ref {
   variants: Variant[]
   typeId: string
   isTrashed: boolean
   urls: { culture: string | null; url: string }[]
-  values: { alias: string; editorAlias?: string; culture: string | null; segment: string | null; value: unknown }[]
+  values: PageValue[]
+  /** Every property the type has, once it is read. */
+  properties?: Property[]
 }
 
 /** What has a name to look up: what pickers point at, and the types of pages and blocks. */
@@ -49,11 +76,12 @@ const variantsOf = (item: any): Variant[] => (item.variants?.length ? item.varia
 export const variantIn = (variants: Variant[], culture: string | null): Variant | undefined =>
   variants.find((v) => v.culture === culture && !v.segment) ?? variants.find((v) => !v.culture) ?? variants[0]
 
-/** Everything the browser reads. It has no way to write. */
+/** Every request the browser makes. Writes go through the CLI's own `set` and `publish`. */
 export class Site {
   readonly client: Client
   readonly #catalog: Catalog
   readonly #names = new Map<string, Variant[]>()
+  readonly #types = new Map<string, Promise<Property[]>>()
 
   constructor(client: Client, catalog: Catalog) {
     this.client = client
@@ -88,6 +116,42 @@ export class Site {
       urls: (urls[0]?.urlInfos ?? []).filter((u: any) => u.url),
       values: item.values,
     }
+  }
+
+  /** The properties of a type, the ones from compositions included. */
+  properties({ kind, typeId }: Page): Promise<Property[]> {
+    const known = this.#types.get(typeId)
+    if (known) return known
+    const read = loadType(this.client, kind, typeId).then((t) => t.properties as Property[])
+    this.#types.set(typeId, read)
+    read.catch(() => this.#types.delete(typeId))
+    return read
+  }
+
+  dataType(id: string): Promise<{ editorAlias: string; values?: { alias: string; value: unknown }[] }> {
+    return this.client.get(`data-type/${id}`)
+  }
+
+  /** What a change would do. Undefined when it would do nothing. */
+  async propose(ref: Ref, change: Change): Promise<Proposal | undefined> {
+    return this.#change(ref, change)
+  }
+
+  /** Does it, unless the item is no longer what the proposal was made for. */
+  async accept(ref: Ref, change: Change, proposal: Proposal) {
+    await this.#change(ref, change, proposal.id)
+  }
+
+  async #change({ kind, id }: Ref, change: Change, plan?: string): Promise<Proposal | undefined> {
+    let proposal: Proposal | undefined
+    const target = { kind, id, item: await this.client.get(`${kind}/${id}`) }
+    const options = { yes: plan !== undefined, plan, show: ({ details }: { details?: string[] }, planId: string) => void (proposal = { id: planId, details: details ?? [] }) }
+    if ('publish' in change) await publish(this.client, target, { ...options, culture: change.publish ?? undefined })
+    else {
+      const { alias, culture } = change.field
+      await set(this.client, this.#catalog, target, [`${alias}${culture ? `@${culture}` : ''}:=${JSON.stringify(change.value)}`], options)
+    }
+    return proposal
   }
 
   /** Items by words in their name, or the one item at an address or with an id. */
@@ -157,5 +221,6 @@ export class Site {
 
   forget() {
     this.#names.clear()
+    this.#types.clear()
   }
 }
