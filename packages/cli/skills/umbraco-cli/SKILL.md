@@ -86,12 +86,12 @@ the list inside block 2. `umb move <id> <parent>` and `umb copy <id> <parent>` d
 `umb get document-type article` shows a type and `umb set` changes it. Both take any resource with an id, such as
 data-type, template or dictionary.
 
-To add a property, give it a new id (a GUID), and its alias, name, data type and group. `umb find <name> --kind data-type` or
+To add a property, give its alias, name, data type and group. `umb find <name> --kind data-type` or
 `umb tree --kind data-type` has the data type's id, and `umb get document-type article --pick containers` lists the
 groups.
 
 ```bash
-umb set document-type article --add 'properties:={"id":"<new id>","alias":"byline","name":"Byline","dataType":{"id":"<id>"},"container":{"id":"<id>"}}'
+umb set document-type article --add 'properties:={"alias":"byline","name":"Byline","dataType":{"id":"<id>"},"container":{"id":"<id>"}}'
 ```
 
 To create a type, copy one like it. Save `umb get document-type <alias> --all` to a file, change the alias and

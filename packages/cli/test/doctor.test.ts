@@ -186,7 +186,8 @@ test('it finds a skill from another version, in the project or for the user', as
     mkdirSync(join(folder, '.agents/skills/umbraco-cli'), { recursive: true })
     writeFileSync(join(folder, '.agents/skills/umbraco-cli/SKILL.md'), text)
   }
-  const current = readFileSync(new URL('../skills/umbraco-cli/SKILL.md', import.meta.url), 'utf8')
+  // On Windows a checkout has \r\n already.
+  const current = readFileSync(new URL('../skills/umbraco-cli/SKILL.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n')
   place(home, current.replaceAll('\n', '\r\n'))
   assert.equal((await doctor()).of('Agent skill')!.status, 'ok')
   place(home, current.replace('umb api', 'umb call'))
