@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { type Access, lower, parseAccess } from './access.ts'
@@ -48,7 +48,19 @@ export function writePrivate(path: string, content: string | Uint8Array) {
   const temporary = `${path}.${process.pid}`
   writeFileSync(temporary, content, { mode: 0o600 })
   chmodSync(temporary, 0o600)
-  renameSync(temporary, path)
+  for (let left = 50; ; left--) {
+    try {
+      return renameSync(temporary, path)
+    } catch (error) {
+      // Windows does not replace a file while another umb reads it, which takes a moment.
+      if (left && /^(EPERM|EACCES|EBUSY)$/.test((error as NodeJS.ErrnoException).code ?? '')) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+        continue
+      }
+      rmSync(temporary, { force: true })
+      throw error
+    }
+  }
 }
 
 /** Keeps something for the next command. That works without it too, so a folder that cannot be written is no error. */

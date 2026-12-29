@@ -20,3 +20,4 @@ Fixed:
 - `umb get --culture` shows only that language, and `title@en-us` finds `en-US`.
 - The plan of an upload covers values that are read from files.
 - An agent in a terminal is never asked, gets no pager, and cannot raise its own access.
+- On Windows, two `umb` commands at the same time no longer fail over a saved file that the other one reads.
