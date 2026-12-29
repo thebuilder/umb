@@ -20,6 +20,7 @@ const schemas: Record<string, unknown> = {
 const value = (alias: string, value: unknown) => ({ alias, culture: null, segment: null, value })
 
 let draft: any
+let type: any
 let live: any
 let forgets: string[] = []
 let requests: { method: string; path: string; body: string }[] = []
@@ -32,7 +33,12 @@ function answer(method: string, url: URL, body: string): [number, unknown?] {
   const ids = url.searchParams.getAll('id')
   if (path === 'security/back-office/token') return [200, { access_token: 't', expires_in: 300 }]
   if (path === 'server/information') return [200, { version: '18.4.0' }]
-  if (path === `document-type/${teaser}`) return [200, { id: teaser, alias: 'teaser', name: 'Teaser', compositions: [], properties: [{ id: id(20), alias: 'heading', name: 'Heading', dataType: { id: id(21) } }] }]
+  if (path === `document-type/${teaser}` && method === 'PUT') {
+    const sent = JSON.parse(body)
+    type = { ...type, ...sent, containers: sent.containers.filter((c: any) => sent.properties.some((p: any) => p.container?.id === c.id)) }
+    return [200]
+  }
+  if (path === `document-type/${teaser}`) return [200, type]
   if (path === `document/${page}` && method === 'GET') return [200, draft]
   if (path === `document/${page}` && method === 'PUT') {
     const sent = JSON.parse(body)
@@ -81,6 +87,7 @@ beforeEach(() => {
   forgets = []
   draft = { id: page, isTrashed: false, template: null, documentType: { id: 'page' }, values: [value('title', 'Old')], variants: [{ name: 'Page', culture: null, segment: null, state: 'Published' }] }
   live = structuredClone(draft)
+  type = { id: teaser, alias: 'teaser', name: 'Teaser', compositions: [], containers: [], properties: [{ id: id(20), alias: 'heading', name: 'Heading', dataType: { id: id(21) } }] }
   home = mkdtempSync(join(tmpdir(), 'umb-test-'))
 })
 
@@ -214,6 +221,17 @@ test('edit refuses a field that Umbraco would drop', async () => {
   assert.deepEqual(changes(), [])
   await umb(['edit', 'document-type', teaser, 'properties[alias=heading].name=Title', '--yes'])
   assert.deepEqual(changes(), [`PUT document-type/${teaser}`])
+})
+
+test('edit says so when Umbraco leaves out what was added', async () => {
+  const group = `containers:={"id":"${id(30)}","name":"Content","type":"Group","sortOrder":0}`
+  const alone = await umb(['edit', 'document-type', teaser, '--add', group, '--yes'])
+  assert.equal(alone.code, 1)
+  assert.match(alone.err, /did not keep what was added to containers/)
+  assert.doesNotMatch(alone.out, /Saved/)
+  const both = await umb(['edit', 'document-type', teaser, '--add', group, '--add', `properties:={"id":"${id(31)}","alias":"text","name":"Text","dataType":{"id":"${id(21)}"},"container":{"id":"${id(30)}"}}`, '--yes'])
+  assert.match(both.out, /Saved document-type "Teaser"/)
+  assert.equal(type.properties[1].alias, 'text')
 })
 
 test('UMBRACO_ACCESS lowers the level of saved credentials and cannot raise it', async () => {

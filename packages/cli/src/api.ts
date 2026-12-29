@@ -3,7 +3,7 @@ import { basename } from 'node:path'
 import { accessFor, normalizePath } from './access.ts'
 import type { Catalog, Operation, Schema } from './catalog.ts'
 import { type Client, managementApi, type Query, type RequestOptions } from './client.ts'
-import { CliError } from './errors.ts'
+import { CliError, Exit } from './errors.ts'
 import { type OutputOptions, print } from './output.ts'
 import { bold, columns, dim, oneLine } from './style.ts'
 import { apply, type WriteOptions } from './plan.ts'
@@ -152,5 +152,13 @@ export async function edit(client: Client, catalog: Catalog, resource: string, r
     return
   }
   const name = current.name ?? current.alias ?? id
-  if (await apply(client, { title: `Update ${resource} "${name}" (${id})`, method: 'PUT', path, options: { json: after }, details }, options)) console.log(`Saved ${resource} "${name}" (${id}).`)
+  if (!(await apply(client, { title: `Update ${resource} "${name}" (${id})`, method: 'PUT', path, options: { json: after }, details }, options))) return
+  // Umbraco can answer 200 and leave an added item out, such as a group without properties.
+  const added = Object.keys(after).filter((k) => Array.isArray(after[k]) && after[k].length > (before[k]?.length ?? 0))
+  if (added.length) {
+    const stored = (await client.request('GET', path)).data
+    const gone = added.filter((k) => (stored[k]?.length ?? 0) < after[k].length)
+    if (gone.length) throw new CliError(`Umbraco saved ${resource} "${name}" (${id}), but did not keep what was added to ${gone.join(', ')}.${gone.includes('containers') ? ' It leaves out a group or tab without properties, so add one with its properties.' : ''}`, Exit.refused)
+  }
+  console.log(`Saved ${resource} "${name}" (${id}).`)
 }

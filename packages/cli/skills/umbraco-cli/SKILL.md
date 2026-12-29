@@ -78,7 +78,7 @@ umb edit document-type article --add 'properties:={"alias":"byline","name":"Byli
 To create a type, copy one like it. Save `umb call GetDocumentTypeById id=<id> --all` to a file, change the alias and
 name, and leave out the type's own id. Give every group and property a new id, also where a property names its
 group. Then run `umb call PostDocumentType --body @type.json` and check it with `umb schema <alias>`. A group without
-properties is not saved.
+properties is not saved, so add a group and its first property in one `umb edit`, with `--add` twice.
 
 ## Rules
 
