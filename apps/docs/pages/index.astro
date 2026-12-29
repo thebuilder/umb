@@ -4,7 +4,7 @@ import { Code } from "astro:components";
 import PageLayout from "blume/components/layout/PageLayout.astro";
 import data from "blume:data";
 import { formatUmbracoVersions, loadUmbracoPackages } from "@thebuilder/umbraco-docs";
-import { EcosystemSection, InstallCommand, LandingHero, LandingRoot } from "@thebuilder/umbraco-docs/astro";
+import { EcosystemSection, InstallCommand, LandingFooter, LandingHero, LandingRoot } from "@thebuilder/umbraco-docs/astro";
 import HeroParticles from "@thebuilder/umbraco-docs/components/HeroParticles";
 
 import "./_home/home.css";
@@ -17,7 +17,6 @@ import Terminal from "./_home/Terminal.astro";
 
 const ecosystemPackages = await loadUmbracoPackages();
 const { config } = data;
-const { github, npm } = cliPackage.links;
 
 const examples = [
   { label: "Edit a title", command: first.at(-1) },
@@ -60,11 +59,11 @@ npx skills add thebuilder/umbraco-cli`;
       title="Umbraco from"
       accent="the command line."
       description="Read and change content, media and types with one command. Made for coding agents, and for you."
+      github={cliPackage.links.github}
     >
       <HeroParticles slot="background" logo="/logo-mark.svg" />
       <Fragment slot="actions">
         <a class="button button--primary" href="/quickstart">Get started</a>
-        <a class="button button--secondary" href={github} rel="noopener">View on GitHub</a>
       </Fragment>
       <InstallCommand slot="install" command="npm i -g @thebuilder/umbraco-cli" />
       <div class="shell">
@@ -119,17 +118,5 @@ npx skills add thebuilder/umbraco-cli`;
     <EcosystemSection packages={ecosystemPackages} currentPackageId={cliPackage.id} />
   </LandingRoot>
 
-  <footer class="home-footer" slot="footer">
-    <div class="shell home-footer__inner">
-      <div>
-        <strong>Umbraco CLI</strong>
-        <span>MIT licensed · built by <a href="https://github.com/thebuilder" rel="noopener">thebuilder</a></span>
-      </div>
-      <nav aria-label="Footer">
-        <a href="/overview">Docs</a>
-        <a href={github} rel="noopener">GitHub</a>
-        <a href={npm} rel="noopener">npm</a>
-      </nav>
-    </div>
-  </footer>
+  <LandingFooter slot="footer" package={cliPackage} />
 </PageLayout>
