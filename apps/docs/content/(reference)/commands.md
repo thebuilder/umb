@@ -68,14 +68,21 @@ dictionary.
 
 ```umb title="umb help get"
 umb get <id or path> [--culture da-DK] [--raw] [--pick ...]
+umb get <resource> <id> [--pick ...]
 
 Takes an id, a path on the site such as /articles/first, or an address copied from the
 backoffice.
 Shows the draft: a summary in a terminal, else JSON in the notation "umb set" takes.
---raw is the Management API's own response.
+--culture leaves out the other languages. --raw is the Management API's own response.
 
   umb get /articles/first
   umb get <id> --json --pick name,values.title
+
+With a resource it shows a type or anything else with an id, such as data-type,
+template, dictionary or webhook.
+Types can be named by alias.
+
+  umb get document-type article
   --json         JSON, also in a terminal
   --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
   --all          print a long result instead of saving it to a file
@@ -91,12 +98,25 @@ publish. It needs Node.js 24 and a package of its own: npm install --global
 @thebuilder/umbraco-browse
 ```
 
+### open
+
+```umb title="umb help open"
+umb open [id or path] [--published] [--culture da-DK]
+
+Opens the item in the backoffice, or the backoffice itself. --published opens the page
+as visitors see it. An agent gets the address, and nothing opens.
+
+  umb open /articles/first
+  umb open /articles/first --published
+```
+
 ## Change content
 
 ### set
 
 ```umb title="umb help set"
 umb set <id or path> alias=value ... [--culture da-DK] [--name "New name"] [--publish]
+umb set <resource> <id> path=value ... [--add path:=json] [--unset path]
 
 Changes these values and leaves the rest as they are. A path finds a published page. Use
 the id for a draft.
@@ -114,10 +134,20 @@ Values
     one place inside a value
 
   --yes        do it without asking
-  --plan <id>  with --yes: stop if the plan is no longer the one with this id
+  --plan <id>  do what the plan with this id said, and stop if something changed since
   --no-input   never ask, only show the plan
+  --json       the plan and the result as JSON, without asking
   --publish    publish the changed cultures afterwards, with any earlier draft changes
                in them
+
+With a resource it changes a type or anything else that can be read and saved by id,
+such as data-type, template, dictionary or webhook. The fields are those of "umb get
+<resource> <id>", and the rest stays as it is. Types can be named by alias.
+
+  umb set document-type article 'properties[alias=title].name=Heading'
+  umb set data-type <id> --add 'values:={"alias":"maxChars","value":80}'
+
+Write a key that holds a dot as ["Umbraco.BlockList"].
 ```
 
 ### create
@@ -141,8 +171,9 @@ Values
     one place inside a value
 
   --yes          do it without asking
-  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --plan <id>    do what the plan with this id said, and stop if something changed since
   --no-input     never ask, only show the plan
+  --json         the plan and the result as JSON, without asking
 ```
 
 ### block
@@ -176,12 +207,11 @@ Values
     one place inside a value
 
   --yes          do it without asking
-  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --plan <id>    do what the plan with this id said, and stop if something changed since
   --no-input     never ask, only show the plan
+  --json         the plan and the result as JSON, without asking
   --publish      publish the page afterwards
-  --json         JSON, also in a terminal
-  --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
-  --all          print a long result instead of saving it to a file
+  --culture      the language, on a page that has several
 ```
 
 ### publish
@@ -192,8 +222,9 @@ umb publish <id or path> [--culture da-DK]
 Publishes the unpublished changes, in every culture that has them or in one. The plan
 shows what visitors will see change.
   --yes        do it without asking
-  --plan <id>  with --yes: stop if the plan is no longer the one with this id
+  --plan <id>  do what the plan with this id said, and stop if something changed since
   --no-input   never ask, only show the plan
+  --json       the plan and the result as JSON, without asking
 ```
 
 ### unpublish
@@ -203,8 +234,9 @@ umb unpublish <id or path> [--culture da-DK]
 
 Takes it offline, and everything below it. The plan shows what refers to it.
   --yes          do it without asking
-  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --plan <id>    do what the plan with this id said, and stop if something changed since
   --no-input     never ask, only show the plan
+  --json         the plan and the result as JSON, without asking
 ```
 
 ### move
@@ -214,8 +246,9 @@ umb move <id or path> <new parent or root>
 
 Moves a page, a media item or a library element, with everything below it.
   --yes          do it without asking
-  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --plan <id>    do what the plan with this id said, and stop if something changed since
   --no-input     never ask, only show the plan
+  --json         the plan and the result as JSON, without asking
 ```
 
 ### copy
@@ -226,8 +259,9 @@ umb copy <id or path> <parent or root> [--below]
 Copies a page or a library element. The copy is a draft. --below copies the pages below
 it too.
   --yes        do it without asking
-  --plan <id>  with --yes: stop if the plan is no longer the one with this id
+  --plan <id>  do what the plan with this id said, and stop if something changed since
   --no-input   never ask, only show the plan
+  --json       the plan and the result as JSON, without asking
 ```
 
 ### trash
@@ -237,8 +271,9 @@ umb trash <id or path>
 
 Moves it and everything below it to the recycle bin. The plan shows what refers to it.
   --yes          do it without asking
-  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --plan <id>    do what the plan with this id said, and stop if something changed since
   --no-input     never ask, only show the plan
+  --json         the plan and the result as JSON, without asking
 ```
 
 ### upload
@@ -250,30 +285,12 @@ umb upload <file> [alias=value ...] [--parent <folder id>] [--name <name>] [--ty
 Creates a media item. The media type follows from the file extension unless --type names
 one.
   --yes        do it without asking
-  --plan <id>  with --yes: stop if the plan is no longer the one with this id
+  --plan <id>  do what the plan with this id said, and stop if something changed since
   --no-input   never ask, only show the plan
+  --json       the plan and the result as JSON, without asking
 ```
 
 ## Everything else
-
-### edit
-
-```umb title="umb help edit"
-umb edit <resource> <id> [path=value ...] [--add path:=json] [--unset path]
-
-Reads the entity, changes these fields and saves all of it, because Umbraco's PUT
-replaces the whole entity. Works for data-type, document-type, template, dictionary,
-webhook and every other resource that can be read and saved by id. Types can be named by
-alias.
-
-  umb edit document-type article 'properties[alias=title].name=Heading'
-  umb edit data-type <id> --add 'values:={"alias":"maxChars","value":80}'
-
-Write a key that holds a dot as ["Umbraco.BlockList"].
-  --yes          do it without asking
-  --plan <id>    with --yes: stop if the plan is no longer the one with this id
-  --no-input     never ask, only show the plan
-```
 
 ### delivery
 
@@ -295,34 +312,25 @@ What the Delivery API returns, for one item or a query.
 ```umb title="umb help api"
 umb api
 umb api <words> [--take 20]
-umb api <operation id> [--response]
+umb api <operation id> --help [--response]
+umb api <operation id> name=value ... [--body <json, file or ->]
+umb api <METHOD> </umbraco/... path> [name=value ...] [--body ...]
 
-Lists the operation groups, searches the operations, or shows one with its parameters
-and body. The list comes from the site, so it fits its version and includes APIs from
-packages. --refresh reads it again.
+Lists the operation groups, searches the operations, explains one with its parameters
+and body, or runs it. The list comes from the site, so it fits its version and includes
+APIs from packages. --refresh reads it again.
 
   umb api redirect
-  umb api PutDocumentById
-  --json         JSON, also in a terminal
-  --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
-  --all          print a long result instead of saving it to a file
-```
+  umb api GetRedirectManagement take=5
+  umb api PutDocumentById --help
 
-### call
-
-```umb title="umb help call"
-umb call <operation id> name=value ... [--body <json, file or ->]
-umb call <METHOD> </umbraco/... path> [name=value ...] [--body ...]
-
-Calls any operation. Path, query and header parameters go by name. Repeat a name for a
-list.
-
-  umb call GetRedirectManagement take=5
+Path, query and header parameters go by name. Repeat a name for a list.
+The id of a plan covers what you send, not what is on the site.
   --yes          do it without asking
-  --plan <id>    with --yes: stop if the plan is no longer the one with this id
+  --plan <id>    do what the plan with this id said, and stop if something changed since
   --no-input     never ask, only show the plan
-  --json         JSON, also in a terminal
-  --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
+  --json         the plan and the result as JSON, without asking
+  --pick a,b.c   only these fields of the answer
   --all          print a long result instead of saving it to a file
 ```
 
@@ -378,12 +386,26 @@ umb logout [--site <name>]
 Removes the credentials that "umb login" saved for this site, and its cached token.
 ```
 
+### doctor
+
+```umb title="umb help doctor"
+umb doctor [--site <name>]
+
+Checks umb.json, the site, your sign-in, the APIs and the installed versions, and says
+how to fix what is wrong. It changes nothing on the site, and ends with exit code 1 when
+there is a problem.
+  --json        JSON, also in a terminal
+  --pick a,b.c  only these fields. Lists are walked: --pick items.id,items.name
+  --all         print a long result instead of saving it to a file
+```
+
 ### skill
 
 ```umb title="umb help skill"
 umb skill
 
-Prints the agent skill for this version. To install it for your agent:
+Prints a guide for agents that fits this version. An agent can also have it as a skill,
+so it knows the commands before it needs them. That is optional:
 
   npx skills add thebuilder/umbraco-cli
 ```

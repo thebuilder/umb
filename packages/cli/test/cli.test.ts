@@ -90,9 +90,9 @@ test('a plan that no longer fits is refused', async () => {
   const plan = /--plan (\w+)/.exec((await umb(['set', id, 'title=New'])).out)![1]!
   title = 'Edited by somebody'
   // The page's other fields count too, so change one that the command does not touch.
-  const same = await umb(['set', id, 'other=x', '--yes', '--plan', plan])
+  const same = await umb(['set', id, 'other=x', '--plan', plan])
   assert.equal(same.code, 2)
-  assert.match(same.err, /Something changed/)
+  assert.match(same.err, /not the same as in that plan/)
   assert.equal(writes().length, 0)
 })
 
@@ -103,26 +103,26 @@ test('read access refuses a write before anything is sent', async () => {
 })
 
 test('users need admin access even with --yes', async () => {
-  const result = await umb(['call', 'POST', '/umbraco/management/api/v1/%75ser', '--body', '{}', '--yes'])
+  const result = await umb(['api', 'POST', '/umbraco/management/api/v1/%75ser', '--body', '{}', '--yes'])
   assert.equal(result.code, 5)
   assert.ok(!requests.some((r) => r.method === 'POST' && /user$/.test(r.url)))
 })
 
 test('Umbraco field errors reach the reader', async () => {
-  const result = await umb(['call', 'GET', '/umbraco/management/api/v1/bad'])
+  const result = await umb(['api', 'GET', '/umbraco/management/api/v1/bad'])
   assert.equal(result.code, 1)
   assert.match(result.err, /\$\.name: The Name field is required\./)
   assert.match(result.err, /Status: Invalid/)
 })
 
 test('an expired token is replaced once', async () => {
-  const result = await umb(['call', 'GET', '/umbraco/management/api/v1/expire'])
+  const result = await umb(['api', 'GET', '/umbraco/management/api/v1/expire'])
   assert.equal(result.code, 1)
   assert.deepEqual(requests.filter((r) => r.url.endsWith('/expire')).map((r) => r.authorization), ['Bearer token-1', 'Bearer token-2'])
 })
 
 test('a long result goes to a file and stdout stays empty', async () => {
-  const result = await umb(['call', 'GET', '/umbraco/management/api/v1/culture', 'skip=0'])
+  const result = await umb(['api', 'GET', '/umbraco/management/api/v1/culture', 'skip=0'])
   assert.equal(result.out, '')
   const file = /in (\S+result\.json)/.exec(result.err)![1]!
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).items.length, 2000)
@@ -130,7 +130,7 @@ test('a long result goes to a file and stdout stays empty', async () => {
 
 test('credentials saved for one address are not used for another', async () => {
   writeFileSync(join(home, 'umb.json'), JSON.stringify({ default: 'local', sites: { local: origin } }))
-  const result = await umb(['call', 'GET', '/umbraco/management/api/v1/bad'], { UMBRACO_BASE_URL: '', UMBRACO_CLIENT_ID: 'umbraco-back-office-x' })
+  const result = await umb(['api', 'GET', '/umbraco/management/api/v1/bad'], { UMBRACO_BASE_URL: '', UMBRACO_CLIENT_ID: 'umbraco-back-office-x' })
   assert.equal(result.code, 3)
   assert.match(result.err, /umb login/)
   assert.ok(!requests.some((r) => r.body.includes('very-secret')))

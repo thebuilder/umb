@@ -4,7 +4,7 @@ import http from 'node:http'
 import https from 'node:https'
 import { join } from 'node:path'
 import { accessFor, allows, normalizePath } from './access.ts'
-import { cacheDir, isLoopback, isPerson, type Site, writePrivate } from './config.ts'
+import { cacheDir, isLoopback, isPerson, projectSite, type Site, writeCache } from './config.ts'
 import { CliError, Exit } from './errors.ts'
 import { clean } from './style.ts'
 
@@ -97,10 +97,11 @@ export class Client {
   assertAccess(method: string, path: string) {
     const needed = accessFor(method, normalizePath(path))
     if (allows(this.site.access, needed)) return
-    throw new CliError(
-      `${method} ${path} needs "${needed}" access and ${this.site.name} has "${this.site.access}". Ask the person to run "umb access ${needed} --site ${this.site.name}" in their own terminal if they want this.`,
-      Exit.access,
-    )
+    const refused = `${method} ${path} needs "${needed}" access and ${this.site.name} has "${this.site.access}".`
+    // "umb access" changes what was saved, and that is not where this level comes from.
+    if (this.site.fromEnv || process.env.UMBRACO_ACCESS?.trim()) throw new CliError(`${refused} ${isPerson() ? 'Set' : 'Ask the person to set'} UMBRACO_ACCESS=${needed} where the other UMBRACO_ variables are set, if ${isPerson() ? 'you' : 'they'} want this.`, Exit.access)
+    const command = `umb access ${needed} --site ${projectSite(this.site.origin) ?? this.site.origin}`
+    throw new CliError(`${refused} ${isPerson() ? `Run "${command}" if you want this.` : `Ask the person to run "${command}" in their own terminal if they want this.`}`, Exit.access, { askPerson: [command] })
   }
 
   #failure(method: string, path: string, reply: Reply, options: RequestOptions): CliError {
@@ -133,14 +134,19 @@ export class Client {
 
   forgetToken() {
     this.#token = undefined
-    if (this.site.credentials) rmSync(this.#tokenPath, { force: true })
+    if (!this.site.credentials) return
+    try {
+      rmSync(this.#tokenPath, { force: true })
+    } catch {
+      // There is no cache to forget it from.
+    }
   }
 
   async #authenticate(): Promise<string> {
     if (this.#token) return this.#token
     const { credentials, origin } = this.site
     if (!credentials) {
-      throw new CliError(isPerson() ? `You are not signed in to ${origin}. Run "umb login ${origin}".` : `No credentials for ${origin}. Ask the person to run "umb login ${origin}" in their own terminal. Do not ask for the secret in chat.`, Exit.auth)
+      throw new CliError(isPerson() ? `You are not signed in to ${origin}. Run "umb login ${origin}".` : `No credentials for ${origin}. Ask the person to run "umb login ${origin}" in their own terminal. Do not ask for the secret in chat.`, Exit.auth, { askPerson: [`umb login ${origin}`] })
     }
     if (existsSync(this.#tokenPath)) {
       try {
@@ -154,10 +160,11 @@ export class Client {
     const reply = await this.#send('POST', `${managementApi}/security/back-office/token`, { form: body as unknown as FormData })
     if (reply.status !== 200 || !reply.data?.access_token) {
       const detail = reply.data?.error_description ?? describeProblem(reply.data).join(' ')
-      throw new CliError(`${origin} rejected the API user (${reply.status}). ${detail}`.trim(), Exit.auth)
+      const message = reply.status === 200 || reply.status === 404 ? `${origin} does not answer as Umbraco 17 or later. Check the address.` : `${origin} rejected the API user (${reply.status}). ${detail}`.trim()
+      throw new CliError(message, Exit.auth, { next: ['umb doctor'] })
     }
     const { access_token: token, expires_in: seconds } = reply.data
-    writePrivate(this.#tokenPath, JSON.stringify({ token, expires: Date.now() + (seconds - 30) * 1000 }))
+    writeCache(this.#tokenPath, JSON.stringify({ token, expires: Date.now() + (seconds - 30) * 1000 }))
     return (this.#token = token)
   }
 
@@ -203,8 +210,8 @@ export class Client {
     }
     return new Promise<Reply>((resolve, reject) => {
       const fail = (error: NodeJS.ErrnoException) => {
-        const reason = error.code === 'ECONNREFUSED' ? 'nothing is listening there. Is the site running?' : error.message || error.code
-        reject(new CliError(`Could not reach ${url.origin}: ${reason}`, Exit.network))
+        const reason = error.code === 'ECONNREFUSED' ? 'nothing is listening there. Is the site running?' : error.code === 'EPROTO' && secure ? 'it does not answer with https. Is it an http address?' : error.message || error.code
+        reject(new CliError(`Could not reach ${url.origin}: ${reason}`, Exit.network, { next: ['umb doctor'] }))
       }
       const request = (secure ? https : http).request(url, { method, headers, agent: this.#agent, timeout: timeoutMs }, (response) => {
         const chunks: Buffer[] = []

@@ -44,7 +44,7 @@ test('a change is planned, saved as a draft, and live when it is published', asy
   assert.match(plan, /- "Harbour mornings"\n {2}\+ "Harbour evenings"\n\nNothing is changed yet/)
   assert.equal(JSON.parse(await umb('get', page)).values.title, 'Harbour mornings')
 
-  await umb('set', page, 'title=Harbour evenings', '--yes', '--plan', /--plan (\w+)/.exec(plan)![1]!)
+  await umb('set', page, 'title=Harbour evenings', '--plan', /--plan (\w+)/.exec(plan)![1]!)
   assert.equal(JSON.parse(await umb('get', page)).values.title, 'Harbour evenings')
   assert.equal(JSON.parse(await umb('delivery', page)).properties.title, 'Harbour mornings')
 
@@ -70,5 +70,5 @@ test('the content model has the types and what their pickers allow', async () =>
 })
 
 test('it says when the demo has no answer', async () => {
-  await assert.rejects(umb('call', 'GetWebhook'), /Not in this demo/)
+  await assert.rejects(umb('api', 'GetWebhook'), /Not in this demo/)
 })

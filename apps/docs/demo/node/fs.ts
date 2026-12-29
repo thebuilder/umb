@@ -21,6 +21,7 @@ export const statSync = (path: string) => {
   if (!existsSync(path)) throw missing(path)
   return { mtimeMs: Date.now() }
 }
+export const realpathSync = (path: string) => path
 export const fstatSync = () => ({ isFile: () => false })
 export const mkdirSync = () => undefined
 export const mkdtempSync = (prefix: string) => `${prefix}1`

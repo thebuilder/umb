@@ -1,15 +1,23 @@
 ---
 title: Use it with an agent
-description: What the skill teaches an agent, and how a change is approved.
+description: What an agent needs to know, and how a change is approved.
 seo:
   image: /og/agents.png
 ---
 
-The skill tells the agent to run `umb status` first, to read the content model with `umb schema`, and to look operations up instead of guessing them. It is one short file, and the agent reads more help only when it needs it. `umb skill` prints the version that fits your `umb`.
+An agent can use `umb` as it is. `umb help` lists the commands, errors say what to do, and `umb skill` prints a short guide for agents.
+
+The same guide is also a skill, if you want your agent to know it from the start:
+
+```umb title="Terminal"
+npx skills add thebuilder/umbraco-cli
+```
+
+It tells the agent to read the content model with `umb schema` first, and to look operations up instead of guessing them.
 
 ## How a change is made
 
-An agent's shell is usually no terminal, so a command that writes prints the plan and stops. In a terminal it asks, unless `--no-input` is there:
+An agent's shell is usually no terminal, so a command that writes prints the plan and stops:
 
 ```umb title="Terminal"
 $ umb set /articles/harbour-mornings title="Harbour evenings"
@@ -20,13 +28,13 @@ values[title].value
   - "Harbour mornings"
   + "Harbour evenings"
 
-Nothing is changed yet. To do it, add: --yes --plan baa97e3c
+Nothing is changed yet. To do it, add: --plan baa97e3c
 ```
 
 The agent runs it again with that id. If someone edited the page in between, the id no longer fits and nothing is changed.
 
 :::note
-`set` and `create` save a draft. Visitors see nothing until `--publish` or `umb publish`.
+For pages, `set` and `create` save a draft. Visitors see nothing until `--publish` or `umb publish`. Media and types have no draft, so a change to them counts at once.
 :::
 
 ## What the agent can reach
@@ -35,7 +43,7 @@ Two things decide it: the permissions of the API user in Umbraco, and the site's
 
 ## Output
 
-Lists are compact text. `umb get`, `umb call` and `umb delivery` give JSON, and `--json` gives it from every command that reads. `--pick items.id,items.name` keeps only some fields. A result that is too long for an agent's shell is saved to a file, and the command prints its path and shape.
+Lists are compact text. `umb get`, `umb api` and `umb delivery` give JSON, and `--json` gives it from every command that reads or writes. `--pick items.id,items.name` keeps only some fields. A result that is too long for an agent's shell is saved to a file, and the command prints its path and shape.
 
 ## The first thing to try
 

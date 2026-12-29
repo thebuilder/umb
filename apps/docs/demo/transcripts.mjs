@@ -32,7 +32,8 @@ export async function transcripts() {
   const home = mkdtempSync(join(tmpdir(), 'umb-demo-'))
   const run = (command, person = true) =>
     new Promise((resolve, reject) => {
-      const env = { ...process.env, HOME: home, LOCALAPPDATA: home, ...(person ? { FORCE_COLOR: '1' } : { NO_COLOR: '1' }), UMBRACO_BASE_URL: origin, UMBRACO_CLIENT_ID: 'demo', UMBRACO_CLIENT_SECRET: 'demo' }
+      // Only what a program needs to run: the variables of an agent that builds this would change what umb shows.
+      const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot ?? '', NO_UPDATE_NOTIFIER: '1', HOME: home, LOCALAPPDATA: home, ...(person ? { FORCE_COLOR: '1' } : { NO_COLOR: '1' }), UMBRACO_BASE_URL: origin, UMBRACO_CLIENT_ID: 'demo', UMBRACO_CLIENT_SECRET: 'demo' }
       const child = spawn(process.execPath, [...(person ? ['--import', terminal] : []), cli, ...split(command).slice(1)], { env, cwd: home })
       let output = ''
       const add = (data) => {
@@ -50,7 +51,7 @@ export async function transcripts() {
     for (const command of first) screen += `$ ${escape(command)}\n${toHtml(await run(command))}`
     const change = first.at(-1)
     const plan = await run(change, false)
-    const go = `${change} --yes --plan ${/--plan (\w+)/.exec(plan)[1]}`
+    const go = `${change} --plan ${/--plan (\w+)/.exec(plan)[1]}`
     return { screen: local(screen), agent: local(`$ ${change}\n${plan}\n$ ${go}\n${await run(go, false)}`).trimEnd() }
   } finally {
     server.close()

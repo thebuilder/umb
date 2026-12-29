@@ -145,6 +145,7 @@ export function createSite(site: any, state: State) {
     const [first = '', second = '', third] = path.split('/')
     const ids = query.getAll('id')
     if (path === 'security/back-office/token') return ok({ access_token: 'demo', expires_in: 3600 })
+    if (path === 'server/status') return ok({ serverStatus: 'Run' })
     if (path === 'server/information') return ok(site.server)
     if (path === 'user/current') return ok(site.user)
     if (path === 'language') return page(site.languages, query)

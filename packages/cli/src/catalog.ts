@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import type { Client } from './client.ts'
-import { cacheDir, writePrivate } from './config.ts'
+import { cacheDir, writeCache } from './config.ts'
 import { CliError, Exit } from './errors.ts'
 
 export type Schema = Record<string, any>
@@ -195,6 +195,6 @@ export async function loadCatalog(client: Client, refresh = false): Promise<Cata
     }
   }
   const stored = (await readFromSite(client)) ?? (await readBundled(client))
-  writePrivate(cached, gzipSync(JSON.stringify(stored), { level: 1 }))
+  writeCache(cached, gzipSync(JSON.stringify(stored), { level: 1 }))
   return new Catalog(stored)
 }

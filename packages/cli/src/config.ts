@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { type Access, lower, parseAccess } from './access.ts'
@@ -48,7 +48,28 @@ export function writePrivate(path: string, content: string | Uint8Array) {
   const temporary = `${path}.${process.pid}`
   writeFileSync(temporary, content, { mode: 0o600 })
   chmodSync(temporary, 0o600)
-  renameSync(temporary, path)
+  for (let left = 50; ; left--) {
+    try {
+      return renameSync(temporary, path)
+    } catch (error) {
+      // Windows does not replace a file while another umb reads it, which takes a moment.
+      if (left && /^(EPERM|EACCES|EBUSY)$/.test((error as NodeJS.ErrnoException).code ?? '')) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+        continue
+      }
+      rmSync(temporary, { force: true })
+      throw error
+    }
+  }
+}
+
+/** Keeps something for the next command. That works without it too, so a folder that cannot be written is no error. */
+export function writeCache(path: string, content: string | Uint8Array) {
+  try {
+    writePrivate(path, content)
+  } catch {
+    // The next command fetches it again.
+  }
 }
 
 /** This machine. A name such as 127.example.com is not. */
@@ -77,11 +98,14 @@ function findUp(name: string): string | undefined {
 
 function readJson<T>(path: string, fallback: T): T {
   if (!existsSync(path)) return fallback
+  let value: unknown
   try {
-    return JSON.parse(readFileSync(path, 'utf8')) as T
+    value = JSON.parse(readFileSync(path, 'utf8'))
   } catch {
     throw new CliError(`${path} is not valid JSON.`)
   }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new CliError(`${path} does not hold a JSON object.`)
+  return value as T
 }
 
 export function readProject(): { path?: string; file: ProjectFile } {
@@ -100,13 +124,24 @@ const defaultName = ({ default: name, sites = {} }: ProjectFile) => (name && sit
 /** Set by coding agents in the commands they run. Variables that an editor also sets in a person's terminal are left out. */
 const agentVariables = ['AI_AGENT', 'CLAUDECODE', 'CODEX_SANDBOX', 'CODEX_CI', 'CODEX_THREAD_ID', 'CURSOR_AGENT', 'GEMINI_CLI', 'ANTIGRAVITY_AGENT', 'AUGMENT_AGENT', 'OPENCODE', 'COPILOT_CLI', 'COPILOT_AGENT_SESSION_ID']
 
+export const isAgent = () => agentVariables.some(env)
+
 /** Somebody at a terminal who can answer a question. An agent can have a terminal too. */
-export const isPerson = () => Boolean(process.stdin.isTTY && process.stderr.isTTY) && !agentVariables.some(env)
+export const isPerson = () => Boolean(process.stdin.isTTY && process.stderr.isTTY) && !isAgent()
+
+/** The choices are only a preference, so a file that cannot be read counts as none. */
+function choices(): Record<string, string> {
+  try {
+    return readJson<Record<string, string>>(choicesPath(), {})
+  } catch {
+    return {}
+  }
+}
 
 /** What "umb use" saved for this project, if that site is still in umb.json. */
 function choice(): string | undefined {
   const { path, file } = readProject()
-  const name = path && readJson<Record<string, string>>(choicesPath(), {})[path]
+  const name = path && choices()[path]
   return name && file.sites?.[name] ? name : undefined
 }
 
@@ -114,7 +149,7 @@ function choice(): string | undefined {
 export function saveChoice(name: string) {
   const { path, file } = readProject()
   if (!path) return
-  const all = readJson<Record<string, string>>(choicesPath(), {})
+  const all = choices()
   if (name === defaultName(file)) delete all[path]
   else all[path] = name
   writePrivate(choicesPath(), `${JSON.stringify(all, null, 2)}\n`)
@@ -195,6 +230,7 @@ export function resolveSite(requested?: string): Site {
           ? `No Umbraco site is set up here. Sign in with "${login}".`
           : `No Umbraco site is set up here. Ask the person to run "${login}" in their own terminal, or set UMBRACO_BASE_URL, UMBRACO_CLIENT_ID and UMBRACO_CLIENT_SECRET.`,
         Exit.auth,
+        { askPerson: [login] },
       )
     }
     switched = name !== defaultName(file)
