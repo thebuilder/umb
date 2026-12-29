@@ -1,7 +1,8 @@
-import { CliError, editorUrl, type Kind } from '@thebuilder/umbraco-cli'
-import { type AppOptions, center, drawBox, type Frame, Input, type Key, matchesShortcut, mergeStyles, paint, type Rect, split, type StyleInput, text, truncate, widthOf, wrap } from 'tui'
+import { allows, CliError, editorUrl, type Kind, PlanChanged } from '@thebuilder/umbraco-cli'
+import { type AppOptions, center, drawBox, type Frame, Input, type Key, matchesShortcut, mergeStyles, paint, type Rect, split, type StyleInput, text, Textarea, truncate, widthOf, wrap } from 'tui'
+import { type Editor, editorFor } from './editors.ts'
 import { clean, type Line, renderPage, stateOf, type Tone } from './page.ts'
-import { isReference, type Named, type Page, type Ref, type Result, type Site, type TreeItem, type Variant, variantIn } from './site.ts'
+import { type Change, isReference, type Named, type Page, type PageValue, type Proposal, type Ref, type Result, type Site, type TreeItem, type Variant, variantIn } from './site.ts'
 
 interface Node extends TreeItem {
   depth: number
@@ -34,6 +35,8 @@ const help: [string, string][] = [
   ['↑ ↓', 'move, or scroll the page'],
   ['→ ←', 'open and close, or go to the page and back'],
   ['enter', 'go to the page, or follow the link you are on'],
+  ['e', 'edit the value you are on'],
+  ['p', 'publish the page'],
   ['backspace', 'back to where you were'],
   ['s', 'search, or paste an address or an id (also / and ctrl+k)'],
   ['m', 'switch between content, media and library'],
@@ -44,7 +47,7 @@ const help: [string, string][] = [
   ['q', 'quit'],
 ]
 
-/** The browser: its state, how it draws, and what each key does. It only reads. */
+/** The browser: its state, how it draws, and what each key does. */
 export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' | 'keys'> & { idle: () => Promise<void> } {
   const kinds = site.kinds
   let kind: Kind = kinds[0] ?? 'document'
@@ -57,6 +60,8 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
   let pageError = ''
   let line = 0
   let pageTop = 0
+  /** The value to stay on when the page is drawn again after a change. */
+  let stay: string | undefined
   let pageRows = 10
   let treeRows = 10
   let lines: Line[] = []
@@ -79,6 +84,19 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     go: boolean
   }
   let search: Search | undefined
+  /** A change on its way: typed or picked, then shown as old and new, then sent. */
+  interface Edit {
+    ref: Ref
+    title: string
+    /** Missing for publishing, which has nothing to type. */
+    input?: { field: PageValue; editor: Editor; text: string; at: number; chosen: number[] }
+    change?: Change
+    proposal?: Proposal
+    step: 'input' | 'busy' | 'confirm'
+    note: string
+    top: number
+  }
+  let edit: Edit | undefined
 
   // A page and a search each wait for their own pause, so that one does not call off the other.
   const timers: { page?: NodeJS.Timeout; search?: NodeJS.Timeout } = {}
@@ -167,6 +185,13 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
       const read = await site.page(ref)
       if (!same()) return
       learnCultures(read.variants)
+      try {
+        read.properties = await site.properties(read)
+      } catch (error) {
+        // Without them the page still shows what it has.
+        if (!(error instanceof CliError)) throw error
+      }
+      if (!same()) return
       page = read
       host.redraw()
       await loadNames(read)
@@ -245,6 +270,169 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     })
   }
 
+  /** Opens an address from the content. That is untrusted, so only the web, and never a file or another program. */
+  function openAddress(address: string) {
+    const url = URL.canParse(address, site.client.site.origin) ? new URL(address, site.client.site.origin) : undefined
+    if (!url || !/^https?:$/.test(url.protocol)) {
+      message = `Only web addresses open from here, not ${address}`
+      return
+    }
+    start(async () => {
+      message = (await host.open(url.href)) ? '' : url.href
+    })
+  }
+
+  // Changing.
+
+  /** Says why nothing can be changed here, or false when it can. */
+  function locked(): boolean {
+    const { access, name } = site.client.site
+    if (page?.isTrashed) message = 'It is in the recycle bin.'
+    else if (!allows(access, 'write')) message = `${name} is read-only for you here. "umb access write --site ${name}" changes that.`
+    else return false
+    return true
+  }
+
+  function editValue() {
+    const read = page
+    if (!read || !shown) return
+    const ref = shown
+    if (focus === 'tree') {
+      visit(ref)
+      line = Math.max(0, lines.findIndex((l) => l.field))
+      return
+    }
+    const field = lines[line]?.field
+    if (!field) message = 'Go to a value first.'
+    else if (!locked()) {
+      start(async () => {
+        const property = (await site.properties(read)).find((p) => p.alias === field.alias)
+        const editor = property && editorFor(await site.dataType(property.dataType.id))
+        if (shown?.id !== ref.id || edit) return
+        const text = editor?.type === 'text' ? editor.toText(field.value) : ''
+        // What a terminal cannot show would be lost without anybody seeing it.
+        if (!property || !editor || clean(text) !== text) {
+          message = `${field.alias} needs the backoffice. Press o to open it there.`
+          return
+        }
+        const chosen = editor.type === 'choice' ? editor.chosen(field.value) : []
+        edit = { ref, title: `${property.name}${field.culture ? `, ${field.culture}` : ''}`, input: { field, editor, text, at: chosen[0] ?? 0, chosen }, step: 'input', note: '', top: 0 }
+      })
+    }
+  }
+
+  function publishPage() {
+    if (!page || !shown || locked()) return
+    const variant = variantIn(page.variants, culture)
+    if (shown.kind === 'media') message = 'Media has no drafts, so there is nothing to publish.'
+    else if (variant?.state === 'Published') message = 'There is nothing new to publish.'
+    else {
+      edit = { ref: shown, title: `Publish ${nameIn(page.variants)}${variant?.culture ? `, ${variant.culture}` : ''}`, change: { publish: variant?.culture ?? null }, step: 'busy', note: '', top: 0 }
+      propose(edit)
+    }
+  }
+
+  /** Runs a step of the edit. What goes wrong is said in its box, not below the page. */
+  function step(current: Edit, work: () => Promise<void>) {
+    current.step = 'busy'
+    start(async () => {
+      try {
+        await work()
+      } catch (error) {
+        if (!(error instanceof CliError)) throw error
+        current.step = current.input ? 'input' : 'confirm'
+        current.proposal = undefined
+        current.note = error.message
+      }
+    })
+  }
+
+  function propose(current: Edit, note = '') {
+    step(current, async () => {
+      const proposal = await site.propose(current.ref, current.change!)
+      if (edit !== current) return
+      if (!proposal) {
+        edit = undefined
+        message = 'Nothing to change.'
+        return
+      }
+      Object.assign(current, { proposal, step: 'confirm', note, top: 0 })
+    })
+  }
+
+  function submit(current: Edit) {
+    const { field, editor, text, chosen } = current.input!
+    // The same text can stand for a value that is written in another way, so that is no change.
+    if (editor.type === 'text' && text === editor.toText(field.value)) {
+      edit = undefined
+      return
+    }
+    const read = editor.type === 'text' ? editor.read(text) : { value: editor.read(chosen) }
+    if ('wrong' in read) current.note = read.wrong
+    else {
+      current.change = { field, value: read.value }
+      propose(current)
+    }
+  }
+
+  function accept(current: Edit) {
+    const { proposal, change, ref } = current
+    if (!proposal || !change) return
+    step(current, async () => {
+      try {
+        await site.accept(ref, change, proposal)
+        edit = undefined
+        message = 'publish' in change ? 'Published.' : ref.kind === 'media' ? 'Saved.' : 'Saved as a draft. Press p to publish it.'
+      } catch (error) {
+        if (!(error instanceof PlanChanged)) throw error
+        return propose(current, 'It changed in Umbraco in the meantime. This is what would happen now.')
+      } finally {
+        await readAgain(ref)
+      }
+    })
+  }
+
+  /** Shows an item as it is after a change, and its state in the tree. */
+  async function readAgain(ref: Ref) {
+    const read = await site.page(ref)
+    const update = (branch: Branch | undefined) => {
+      for (const node of branch?.nodes ?? []) {
+        if (node.id === ref.id) node.variants = read.variants
+        update(node.children)
+      }
+    }
+    update(trees[ref.kind])
+    if (shown?.id !== ref.id) return
+    read.properties = page?.properties
+    page = read
+    stay = lines[line]?.field?.alias
+  }
+
+  function editKey(key: Key): boolean {
+    const current = edit!
+    if (current.step === 'busy') return true
+    if (key.name === 'escape') {
+      if (current.step === 'confirm' && current.input) Object.assign(current, { step: 'input', note: '' })
+      else edit = undefined
+      return true
+    }
+    if (current.step === 'confirm') {
+      if (key.name === 'enter') accept(current)
+      else if (key.name === 'up') current.top--
+      else if (key.name === 'down') current.top++
+      return true
+    }
+    const { editor, at, chosen } = current.input!
+    // Text goes to the field itself.
+    if (editor.type === 'text') return false
+    if (key.name === 'enter') submit(current)
+    else if (key.name === 'up' || key.name === 'down') {
+      const next = Math.max(0, Math.min(editor.options.length - 1, at + (key.name === 'up' ? -1 : 1)))
+      Object.assign(current.input!, { at: next, ...(editor.several ? {} : { chosen: [next] }) })
+    } else if (key.base === 'space' && editor.several) current.input!.chosen = chosen.includes(at) ? chosen.filter((i) => i !== at) : [...chosen, at].toSorted((a, b) => a - b)
+    return true
+  }
+
   function treeKey(key: Key): boolean {
     const list = rows()
     const row = list[selected]
@@ -281,7 +469,9 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     else if (key.name === 'end') move(lines.length - 1)
     else if (key.name === 'enter') {
       const link = lines[line]?.link
+      const url = lines[line]?.url
       if (link) go(link)
+      else if (url) openAddress(url)
     } else if (key.name === 'left' || key.name === 'escape' || key.name === 'tab') focus = 'tree'
     else return false
     return true
@@ -319,6 +509,7 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
   const nextKind = () => kinds[(kinds.indexOf(kind) + 1) % kinds.length] ?? kind
 
   function keys(key: Key, frame: Frame): boolean {
+    if (edit && key.name !== 'mouse' && key.name !== 'reply') return editKey(key)
     if (key.name === 'paste' && !search && isReference(key.text.trim())) {
       setQuery(key.text.trim(), { pasted: true, wait: 0 })
       return true
@@ -334,6 +525,8 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     else if (key.text === '?') helping = true
     else if (key.text === '/' || matchesShortcut(key, 's') || matchesShortcut(key, 'ctrl+k')) setQuery('', { wait: 0 })
     else if (matchesShortcut(key, 'o')) openInBackoffice()
+    else if (matchesShortcut(key, 'e')) editValue()
+    else if (matchesShortcut(key, 'p')) publishPage()
     else if (matchesShortcut(key, 'c')) {
       if (shown) {
         if (!host.copy(shown.id)) frame.copy(shown.id)
@@ -407,7 +600,9 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     if (pageError) lines = pageError.split('\n').flatMap((l) => wrap(clean(l), rect.columns)).map((l): Line => ({ spans: [[l, 'warn']] }))
     else if (page) lines = renderPage(page, { width: rect.columns, culture, name: (of, id) => site.name(of, id, culture) })
     else lines = [{ spans: [[shown || running.size ? 'Reading...' : '', 'muted']] }]
-    line = Math.min(line, lines.length - 1)
+    const at = stay === undefined ? -1 : lines.findIndex((l) => l.field?.alias === stay)
+    stay = undefined
+    line = Math.min(at < 0 ? line : at, lines.length - 1)
     pageTop = keepInView(line, pageTop, rect.rows, lines.length)
     for (const [i, l] of lines.slice(pageTop, pageTop + rect.rows).entries()) draw(frame, rect, rect.y + i, l.spans, focus === 'page' && pageTop + i === line ? 'on' : undefined)
   }
@@ -463,6 +658,70 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
     }
   }
 
+  /** A value that was never filled in comes with its alias and culture around it. */
+  const onlyValue = (detail: string) => {
+    try {
+      const { value } = JSON.parse(/^  \+ (\{"?.*"value":.*\})$/.exec(detail)![1]!)
+      return `  + ${JSON.stringify(value)}`
+    } catch {
+      return detail
+    }
+  }
+
+  /** The box of a change: something to type or pick, or the old and the new value. */
+  function drawEdit(frame: Frame) {
+    const current = edit!
+    const columns = Math.min(80, frame.rect.columns)
+    const width = columns - 4
+    const { input, step, proposal } = current
+    const rowsOf = (value: string, tone?: Tone): Line[] => clean(value).split('\n').flatMap((l) => wrap(l, width)).map((l) => ({ spans: [[l, tone]] }))
+    const note = rowsOf(current.note, 'warn').filter((l) => l.spans[0]![0])
+    const picking = step !== 'confirm' && !proposal ? input : undefined
+    const editor = picking?.editor
+    // The path of the one value that changes is in the title already.
+    const details = (proposal?.details ?? []).filter((l) => !input || !/^values\[[^\]]*\](\.value)?$/.test(l)).map((l) => (input ? onlyValue(l) : l))
+    const body: Line[] = editor
+      ? editor.type === 'choice'
+        ? editor.options.map((o, i) => ({ spans: [[`${picking!.chosen.includes(i) ? (editor.several ? '[x]' : '(•)') : editor.several ? '[ ]' : '( )'} ${clean(o.label)}`]] }))
+        : []
+      : details.length ? details.flatMap((l) => rowsOf(l.trimStart(), /^\s*\+ /.test(l) ? 'good' : /^\s*- /.test(l) ? 'warn' : 'plain')) : rowsOf(step === 'busy' ? '' : proposal ? 'Nothing visitors see will change.' : '')
+    const fieldRows = editor?.type !== 'text' ? 0 : editor.lines ? 8 : 1
+    const hint = editor?.type === 'text' ? editor.hint : ''
+    const most = Math.max(1, frame.rect.rows - 6 - note.length)
+    const height = Math.min(most, fieldRows + (hint ? 1 : 0) + body.length)
+    const rect = center(frame.rect, columns, Math.min(frame.rect.rows, height + note.length + 4))
+    paint(frame, rect)
+    const inside = drawBox(frame.cells, rect, { title: truncate(clean(current.title).replace(/\n/g, ' '), width) })
+    const area = { ...inside, x: inside.x + 1, columns: width }
+    if (editor?.type === 'text') {
+      const props = {
+        id: 'edit',
+        label: current.title,
+        value: picking!.text,
+        onValueChange: (value: string) => void Object.assign(picking!, { text: value }),
+        onSubmit: () => {
+          if (current.step === 'input') submit(current)
+        },
+      }
+      const field = { ...area, rows: Math.min(fieldRows, height) }
+      if (editor.lines) Textarea.Root(frame, props, (root) => Textarea.Field(root, field))
+      else Input.Root(frame, props, (root) => Input.Field(root, field))
+      if (hint) draw(frame, area, area.y + fieldRows, [[hint, 'muted']])
+    } else {
+      current.top = picking ? keepInView(picking.at, current.top, height, body.length) : Math.max(0, Math.min(current.top, body.length - height))
+      for (const [i, l] of body.slice(current.top, current.top + height).entries()) draw(frame, area, area.y + i, l.spans, picking && current.top + i === picking.at ? 'on' : undefined)
+    }
+    for (const [i, l] of note.entries()) draw(frame, area, area.y + height + i, l.spans)
+    const publishing = !input
+    const keysNow: [string, string][] =
+      step === 'busy' ? [] : step === 'confirm'
+        ? [...(proposal ? [['enter', publishing ? 'publish' : current.ref.kind === 'media' ? 'save' : 'save as a draft']] : []) as [string, string][], ['esc', input ? 'back' : 'close'], ...(body.length > height ? [['↑↓', 'scroll']] : []) as [string, string][]]
+        : [['enter', 'next'], ...(editor?.type === 'choice' ? [['↑↓', 'move'], ...(editor.several ? [['space', 'pick']] : [])] : editor?.type === 'text' && editor.lines ? [['ctrl+j', 'new line']] : []) as [string, string][], ['esc', 'cancel']]
+    const last = area.y + area.rows - 1
+    if (step === 'busy') draw(frame, area, last, [[proposal ? 'Saving...' : 'Checking...', 'muted']])
+    else draw(frame, area, last, keysNow.flatMap(([key, what]): [string, Tone?][] => [[key, 'link'], [` ${what}   `, 'muted']]))
+  }
+
   function drawHelp(frame: Frame) {
     const rect = center(frame.rect, Math.min(62, frame.rect.columns), Math.min(help.length + 2, frame.rect.rows))
     paint(frame, rect)
@@ -492,9 +751,10 @@ export function createBrowser(site: Site, host: Host): Pick<AppOptions, 'view' |
 
     const hints: [string, string][] = search
       ? [['↑↓', 'move'], ['enter', 'go to it'], ['esc', 'close']]
-      : [['↑↓', 'move'], focus === 'tree' ? ['→', 'open'] : ['←', 'tree'], ['enter', focus === 'tree' ? 'page' : 'follow'], ['s', 'search'], ...(narrow ? [] : [['m', nouns[nextKind()]], ['o', 'backoffice']] as [string, string][]), ['?', 'keys'], ['q', 'quit']]
+      : [['↑↓', 'move'], focus === 'tree' ? ['→', 'open'] : ['←', 'tree'], ['enter', focus === 'tree' ? 'page' : 'follow'], ['s', 'search'], ...(narrow ? [] : [...(focus === 'page' ? [['e', 'edit']] : []), ['m', nouns[nextKind()]], ['o', 'backoffice']] as [string, string][]), ['?', 'keys'], ['q', 'quit']]
     if (message) draw(frame, foot, foot.y, [[` ${clean(message)}`, 'warn']])
     else draw(frame, foot, foot.y, [[' '], ...hints.flatMap(([key, what]): [string, Tone?][] => [[key, 'link'], [` ${what}   `, 'muted']])])
+    if (edit) drawEdit(frame)
     if (helping) drawHelp(frame)
   }
 

@@ -2,6 +2,7 @@
   "$schema": "https://unpkg.com/@changesets/config@4/schema.json",
   "changelog": "@changesets/cli/changelog",
   "commit": false,
+  "fixed": [["@thebuilder/umbraco-cli", "@thebuilder/umbraco-browse"]],
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch"

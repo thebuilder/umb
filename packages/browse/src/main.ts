@@ -9,7 +9,8 @@ import { Site } from './site.ts'
 
 const usage = `umb-browse [--site <name or address>]
 
-Browse an Umbraco site in the terminal: the content tree, pages, media and search. It changes nothing.
+Browse an Umbraco site in the terminal: the content tree, pages, media and search. Change simple values
+and publish, if your access level allows it.
 It uses the site and sign-in of the umb command. Sign in with "npx @thebuilder/umbraco-cli login <address>".`
 
 /** Opens a page in the person's browser. False when there is none, for example over SSH. */

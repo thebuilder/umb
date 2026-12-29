@@ -322,3 +322,12 @@ test('status only blames an API key that was sent', async () => {
   assert.match(none.out, /private\. Only "umb delivery" needs it/, none.err)
   assert.match((await umb(['status'], { UMBRACO_API_KEY: 'old' })).out, /private, and it refused the API key\./)
 })
+
+test('a plan does not overwrite a value that somebody else changed after it was made', async () => {
+  const plan = planOf((await umb(['set', page, 'title=Mine'])).out)
+  draft.values = [value('title', 'Theirs')]
+  const late = await umb(['set', page, 'title=Mine', '--yes', '--plan', plan])
+  assert.equal(late.code, 2)
+  assert.match(late.err, /Something changed since/)
+  assert.equal(stored('title'), 'Theirs')
+})

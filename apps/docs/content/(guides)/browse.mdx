@@ -1,11 +1,11 @@
 ---
 title: Browse a site
-description: The content tree, pages, media and search in your terminal.
+description: The content tree, pages, search and simple edits in your terminal.
 seo:
   image: /og/browse.png
 ---
 
-`umb browse` shows the content tree on the left and the page on the right. It shows drafts, follows pickers by name and reads blocks in order. It changes nothing.
+`umb browse` shows the content tree on the left and the page on the right. It shows drafts, follows pickers by name and reads blocks in order.
 
 ![The content tree beside a page, with its values and the names of the pages it links to.](../screenshots/browse.png)
 
@@ -22,7 +22,9 @@ You can also [try it on the front page](/).
 | --- | --- |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Move, or scroll the page |
 | <kbd>→</kbd> <kbd>←</kbd> | Open and close, or go to the page and back |
-| <kbd>Enter</kbd> | Go to the page, or follow the link you are on |
+| <kbd>Enter</kbd> | Go to the page, or follow the link you are on. A file or a web address opens in your browser. |
+| <kbd>e</kbd> | Edit the value you are on |
+| <kbd>p</kbd> | Publish the page, in the language on screen |
 | <kbd>Backspace</kbd> | Back to where you were |
 | <kbd>s</kbd> | Search by name, or paste an address, a backoffice link or an id |
 | <kbd>m</kbd> | Switch between content, media and the library |
@@ -35,3 +37,11 @@ You can also [try it on the front page](/).
 Search starts with the pages you opened last, so <kbd>s</kbd> and <kbd>Enter</kbd> goes back to the one before. The library is there from Umbraco 18.
 
 `●` is published, `◐` is published with unpublished changes, and `○` is a draft.
+
+## Change a value
+
+Go to a value and press <kbd>e</kbd>. Text, numbers, yes or no, dates and lists of options can be edited. You see the old and the new value, and <kbd>Enter</kbd> saves it as a draft. <kbd>p</kbd> shows what visitors will see change, and publishes it.
+
+Blocks, rich text and pickers are left to the backoffice. <kbd>o</kbd> opens the page there.
+
+A site with `read` access cannot be changed. [`umb access write`](/access) allows it.

@@ -152,7 +152,7 @@ export async function edit(client: Client, catalog: Catalog, resource: string, r
     return
   }
   const name = current.name ?? current.alias ?? id
-  if (!(await apply(client, { title: `Update ${resource} "${name}" (${id})`, method: 'PUT', path, options: { json: after }, details }, options))) return
+  if (!(await apply(client, { title: `Update ${resource} "${name}" (${id})`, method: 'PUT', path, options: { json: after }, details, fingerprint: [before, after] }, options))) return
   // Umbraco can answer 200 and leave an added item out, such as a group without properties.
   const added = Object.keys(after).filter((k) => Array.isArray(after[k]) && after[k].length > (before[k]?.length ?? 0))
   if (added.length) {

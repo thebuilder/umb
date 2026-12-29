@@ -208,8 +208,8 @@ ${writes}
 ${output}`,
   browse: `umb browse [--site live]
 
-Browse the content tree, pages and media in the terminal. It changes nothing. It needs Node.js 24 and a
-package of its own: npm install --global @thebuilder/umbraco-browse`,
+Browse the content tree, pages and media in the terminal, change simple values and publish. It needs
+Node.js 24 and a package of its own: npm install --global @thebuilder/umbraco-browse`,
   skill: `umb skill
 
 Prints the agent skill for this version. To install it for your agent:

@@ -106,7 +106,7 @@ certificate must be valid, and plain http is refused.
 ## Browse
 
 [`@thebuilder/umbraco-browse`](https://www.npmjs.com/package/@thebuilder/umbraco-browse) adds `umb browse`: the
-content tree, pages and search on one screen, for a person. It is a package of its own and needs Node.js 24.
+content tree, pages, search and simple edits on one screen, for a person. It is a package of its own and needs Node.js 24.
 
 ```bash
 npm install --global @thebuilder/umbraco-browse

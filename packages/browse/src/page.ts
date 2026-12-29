@@ -1,6 +1,6 @@
 import type { Kind } from '@thebuilder/umbraco-cli'
 import { widthOf, wrap } from 'tui'
-import { type Named, type Page, type Ref, variantIn } from './site.ts'
+import { type Named, type Page, type PageValue, type Ref, variantIn } from './site.ts'
 
 export type Tone = 'plain' | 'bold' | 'muted' | 'link' | 'good' | 'warn'
 export type Span = [text: string, tone?: Tone]
@@ -8,6 +8,10 @@ export interface Line {
   spans: Span[]
   /** What Enter opens. */
   link?: Ref
+  /** An address that Enter opens in the person's browser. */
+  url?: string
+  /** The value of the page this line belongs to, for editing it. */
+  field?: PageValue
 }
 
 /** The name of something, or undefined while it is not known. An empty name means it cannot be found. */
@@ -78,15 +82,15 @@ class Writer {
     this.#name = name
   }
 
-  text(before: Span[], indent: number, text: string, tone?: Tone, link?: Ref) {
+  text(before: Span[], indent: number, text: string, tone?: Tone, open: Pick<Line, 'link' | 'url'> = {}) {
     const used = before.reduce((sum, [t]) => sum + widthOf(t), 0)
     for (const [i, row] of clean(text).split('\n').flatMap((part) => wrap(part, Math.max(8, this.#width - Math.max(used, indent)))).entries()) {
-      this.lines.push({ spans: [...(i === 0 ? before : [[' '.repeat(indent)] as Span]), [row, tone]], link })
+      this.lines.push({ spans: [...(i === 0 ? before : [[' '.repeat(indent)] as Span]), [row, tone]], ...open })
     }
   }
 
   /** The fields of a page or a block: the alias once, and the value beside it. */
-  fields(fields: Field[], indent: number) {
+  fields(fields: Field[], indent: number, done?: (field: Field, lines: Line[]) => void) {
     const column = Math.min(18, Math.max(0, ...fields.map((f) => widthOf(clean(f.alias))))) + 2
     for (const field of fields) {
       const alias = clean(field.alias)
@@ -95,6 +99,7 @@ class Writer {
       if (widthOf(alias) + 2 > column) {
         this.lines.push({ spans: [[`${' '.repeat(indent)}${alias}`, 'muted']] })
         this.value(field.value, field.editorAlias, at)
+        done?.(field, this.lines.slice(start))
         continue
       }
       this.value(field.value, field.editorAlias, at)
@@ -102,6 +107,7 @@ class Writer {
       const label: Span[] = [[' '.repeat(indent)], [alias.padEnd(column), 'muted']]
       // The value starts on the alias's line: its first span is only the indent.
       if (first) first.spans.splice(0, 1, ...label)
+      done?.(field, this.lines.slice(start))
     }
   }
 
@@ -109,11 +115,16 @@ class Writer {
     const name = this.#name(kind, id)
     const label = options.text || (name === '' ? `${id} (not found)` : (name ?? '...'))
     const gone = name === ''
-    this.text([[' '.repeat(at)], [options.image ? '▣ ' : '→ ', gone ? 'muted' : 'link']], at + 2, label + (options.after ?? ''), gone ? 'muted' : undefined, gone ? undefined : { kind, id })
+    this.text([[' '.repeat(at)], [options.image ? '▣ ' : '→ ', gone ? 'muted' : 'link']], at + 2, label + (options.after ?? ''), gone ? 'muted' : undefined, gone ? {} : { link: { kind, id } })
   }
 
   plain(text: string, at: number, tone?: Tone) {
     this.text([[' '.repeat(at)]], at, text, tone)
+  }
+
+  /** An address, on this site when it is only a path. */
+  address(url: string, at: number, name?: string) {
+    this.text([[' '.repeat(at)]], at, [name, url].filter(Boolean).join('  '), 'link', { url })
   }
 
   value(value: unknown, editor: string | undefined, at: number) {
@@ -134,8 +145,9 @@ class Writer {
     if (typeof object.unique === 'string' && ['document', 'media', 'element', undefined].includes(object.type)) {
       return this.reference(object.type ?? picked ?? 'document', object.unique, at, { text: object.name, after: object.queryString && `  ${object.queryString}` })
     }
-    if (typeof object.url === 'string') return this.plain([object.name, object.url + (object.queryString ?? '')].filter(Boolean).join('  '), at)
-    if (typeof object.src === 'string') return this.plain(object.src, at)
+    if (typeof object.url === 'string') return this.address(object.url + (object.queryString ?? ''), at, object.name)
+    if (typeof object.date === 'string' && 'timeZone' in object) return this.plain([object.date.replace('T', ' '), object.timeZone].filter(Boolean).join('  '), at)
+    if (typeof object.src === 'string') return this.address(object.src, at)
     for (const [key, inner] of Object.entries(object)) if (inner !== null) this.plain(`${key}: ${typeof inner === 'object' ? JSON.stringify(inner) : inner}`, at)
   }
 
@@ -183,11 +195,24 @@ export function renderPage(page: Page, options: { width: number; culture: string
   writer.text([], 0, variant?.name ?? '', 'bold')
   if (page.isTrashed) writer.text([], 0, 'In the recycle bin', 'warn')
   if (state) writer.text([[`${state.mark} `, state.tone]], 2, state.text, state.tone)
-  writer.text([], 0, [type, url?.url].filter(Boolean).join('  '), 'muted')
+  writer.text([], 0, [type, url?.url].filter(Boolean).join('  '), 'muted', { url: url?.url })
   writer.text([], 0, page.id, 'muted')
   writer.lines.push({ spans: [] })
-  const values = page.values.filter(mine(variant?.culture ?? culture))
-  if (values.length) writer.fields(values, 0)
+  const shown = variant?.culture ?? culture
+  const values: PageValue[] = page.values.filter(mine(shown))
+  // Umbraco leaves out what was never filled in.
+  for (const { alias, variesByCulture } of page.properties ?? []) {
+    if (!values.some((v) => v.alias === alias)) values.push({ alias, culture: variesByCulture ? shown : null, segment: null, value: null })
+  }
+  // The order of the type, because Umbraco can give the values in another one after each save.
+  const order = page.properties?.map((p) => p.alias) ?? []
+  const place = (value: PageValue) => (order.includes(value.alias) ? order.indexOf(value.alias) : order.length)
+  values.sort((a, b) => place(a) - place(b))
+  if (values.length) {
+    writer.fields(values, 0, (field, lines) => {
+      for (const line of lines) line.field = field as PageValue
+    })
+  }
   else writer.text([], 0, 'No values yet.', 'muted')
   return writer.lines
 }
