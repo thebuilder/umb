@@ -94,6 +94,14 @@ test('--site and the environment win over umb use, and the default undoes it', a
   assert.doesNotMatch(result.err, /Using/)
 })
 
+test('a broken file of choices counts as no choice, and umb use repairs it', async () => {
+  umbJson(both())
+  writeFileSync(join(home, 'config/umb/choices.json'), '{"a')
+  assert.match((await umb(['tree'], { person: true })).out, /Home of local/)
+  assert.equal((await umb(['use', 'live'], { person: true })).code, 0)
+  assert.match((await umb(['tree'], { person: true })).out, /Home of live/)
+})
+
 test('the choice belongs to one project, and ends when the site leaves umb.json', async () => {
   umbJson(both())
   await umb(['use', 'live'], { person: true })

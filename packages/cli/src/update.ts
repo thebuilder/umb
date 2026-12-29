@@ -18,7 +18,7 @@ interface Known {
 
 function known(): Known {
   try {
-    return JSON.parse(readFileSync(path(), 'utf8'))
+    return { ...JSON.parse(readFileSync(path(), 'utf8')) }
   } catch {
     return {}
   }
@@ -30,7 +30,7 @@ export function latestVersion(): Promise<string | undefined> {
     try {
       const url = new URL('@thebuilder%2fumbraco-cli/latest', `${(process.env.npm_config_registry || 'https://registry.npmjs.org').replace(/\/+$/, '')}/`)
       const module = url.protocol === 'http:' ? http : https
-      const request = module.request(url, { method: 'GET', headers: { accept: 'application/json' }, timeout: 3000, agent: new module.Agent({ proxyEnv: process.env } as https.AgentOptions) }, (response) => {
+      const request = module.request(url, { method: 'GET', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(3000), agent: new module.Agent({ proxyEnv: process.env } as https.AgentOptions) }, (response) => {
         const chunks: Buffer[] = []
         response.on('data', (chunk) => chunks.push(chunk))
         response.on('error', () => resolve(undefined))
@@ -43,7 +43,6 @@ export function latestVersion(): Promise<string | undefined> {
           }
         })
       })
-      request.on('timeout', () => request.destroy(new Error('timeout')))
       request.on('error', () => resolve(undefined))
       request.end()
     } catch {

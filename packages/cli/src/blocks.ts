@@ -1,7 +1,7 @@
 import type { Catalog } from './catalog.ts'
 import { keyFor } from './check.ts'
 import type { Client } from './client.ts'
-import { checkValues, type ContentOptions, label, loadType, nameOf, readChanges, readShortForms, set, type Target, typeKey, applyValues } from './content.ts'
+import { checkValues, type ContentOptions, cultureOf, label, loadType, nameOf, readChanges, readShortForms, set, type Target, typeKey, applyValues } from './content.ts'
 import { CliError } from './errors.ts'
 import { type OutputOptions, print } from './output.ts'
 import { byIds, type ContentType, valueSchemas } from './schema.ts'
@@ -214,6 +214,7 @@ export async function block(client: Client, catalog: Catalog, action: Action, ta
   if (action === 'list' ? which !== undefined : (action === 'move' || action === 'remove') && values.length) throw new CliError(`Usage: umb ${usage[action]}`)
   const placed = Object.entries(options.place).find(([, v]) => v !== undefined)?.[0]
   if (placed && action !== 'add' && action !== 'move') throw new CliError(`--${placed} is for "umb block add" and "umb block move".`)
+  if (options.culture && target.item.variants.some((v: any) => v.culture)) options = { ...options, culture: cultureOf(target.item, options.culture) }
   const { holder: h, name, top } = await open(client, catalog, target, reference, options.culture)
   const save = (title: string, done?: string) => set(client, catalog, target, [`${name}:=${JSON.stringify(top)}`], { ...options, title: `${title} "${nameOf(target.item)}" (${target.id})`, done })
 

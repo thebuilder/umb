@@ -11,7 +11,7 @@ and 19. Nothing is installed in Umbraco.
 ```bash
 npm install --global @thebuilder/umbraco-cli
 umb login https://localhost:44300
-npx skills add thebuilder/umbraco-cli    # the skill for your agent
+npx skills add thebuilder/umbraco-cli    # optional, a skill for your agent
 ```
 
 The [CLI's README](packages/cli#readme) has the setup, the commands and the access levels. The docs site is in

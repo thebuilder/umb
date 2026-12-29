@@ -32,9 +32,10 @@ Set up
   logout                 forget the API user
   doctor                 find what is wrong
   access <level>         limit what agents may do
-  skill                  print the agent skill
+  skill                  a short guide for agents
 
-"umb help <command>" has the options.
+Add --site <name> for another site, and --json for
+JSON. "umb help <command>" has the options.
 https://umbraco-cli.thebuilder.dk`
 
 const values = `Values
@@ -49,7 +50,8 @@ const values = `Values
 
 const writes = `  --yes          do it without asking
   --plan <id>    do what the plan with this id said, and stop if something changed since
-  --no-input     never ask, only show the plan`
+  --no-input     never ask, only show the plan
+  --json         the plan and the result as JSON, without asking`
 
 const output = `  --json         JSON, also in a terminal
   --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
@@ -110,7 +112,8 @@ ${output}`,
 umb get <resource> <id> [--pick ...]
 
 Takes an id, a path on the site such as /articles/first, or an address copied from the backoffice.
-Shows the draft: a summary in a terminal, else JSON in the notation "umb set" takes. --raw is the
+Shows the draft: a summary in a terminal, else JSON in the notation "umb set" takes. --culture leaves out the
+other languages. --raw is the
 Management API's own response.
 
   umb get /articles/first
@@ -169,7 +172,7 @@ ${values}
 
 ${writes}
   --publish      publish the page afterwards
-${output}`,
+  --culture      the language, on a page that has several`,
   move: `umb move <id or path> <new parent or root>
 
 Moves a page, a media item or a library element, with everything below it.
@@ -215,8 +218,10 @@ comes from the site, so it fits its version and includes APIs from packages. --r
   umb api PutDocumentById --help
 
 Path, query and header parameters go by name. Repeat a name for a list.
+The id of a plan covers what you send, not what is on the site.
 ${writes}
-${output}`,
+  --pick a,b.c   only these fields of the answer
+  --all          print a long result instead of saving it to a file`,
   open: `umb open [id or path] [--published] [--culture da-DK]
 
 Opens the item in the backoffice, or the backoffice itself. --published opens the page as visitors see it. An agent
@@ -226,7 +231,7 @@ gets the address, and nothing opens.
   umb open /articles/first --published`,
   doctor: `umb doctor [--site <name>]
 
-Checks umb.json, the site, your sign-in, the APIs, the installed versions and the agent skill, and says how to fix what is wrong. It
+Checks umb.json, the site, your sign-in, the APIs and the installed versions, and says how to fix what is wrong. It
 changes nothing on the site, and ends with exit code 1 when there is a problem.
 ${output}`,
   browse: `umb browse [--site live]
@@ -235,7 +240,8 @@ Browse the content tree, pages and media in the terminal, change simple values a
 Node.js 24 and a package of its own: npm install --global @thebuilder/umbraco-browse`,
   skill: `umb skill
 
-Prints the agent skill for this version. To install it for your agent:
+Prints a guide for agents that fits this version. An agent can also have it as a skill, so it knows the commands
+before it needs them. That is optional:
 
   npx skills add thebuilder/umbraco-cli`,
 }

@@ -27,7 +27,7 @@ umb use live
 
 You stay on that site in this project until you switch again. `umb use` without a name shows a list. While you are away from the default, each command says which site it uses.
 
-It is only for you. Your team keeps the default, and so do agents, also in your own terminal. To send an agent to another site, ask it to use `--site`.
+It is only for you. Your team keeps the default, and so do the agents that `umb` recognises, also in your own terminal. To send an agent to another site, ask it to use `--site`.
 
 For one command, every command takes `--site`:
 
@@ -40,7 +40,7 @@ The file holds addresses and no secrets, so commit it. Each person signs in to t
 
 ## CI and cloud agents
 
-Set the first three together where nobody can sign in. They win over saved credentials and the default in `umb.json`:
+Set the first three together where nobody can sign in. They win over saved credentials, `umb use` and the default in `umb.json`, and `--site` wins over them:
 
 | Variable | |
 | --- | --- |
@@ -49,6 +49,8 @@ Set the first three together where nobody can sign in. They win over saved crede
 | `UMBRACO_CLIENT_SECRET` | Its secret |
 | `UMBRACO_API_KEY` | The Delivery API key, for drafts and private sites. Optional. |
 | `UMBRACO_ACCESS` | The [access level](/access). Optional. Without it a site that is not local gets `read`. |
+
+A script that should go ahead without a plan needs `--yes`. Without it, a command that writes only shows the plan, and ends with exit code 0. With `--json`, `applied` says whether it was done.
 
 ## A private Delivery API
 

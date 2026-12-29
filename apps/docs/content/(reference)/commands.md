@@ -73,7 +73,7 @@ umb get <resource> <id> [--pick ...]
 Takes an id, a path on the site such as /articles/first, or an address copied from the
 backoffice.
 Shows the draft: a summary in a terminal, else JSON in the notation "umb set" takes.
---raw is the Management API's own response.
+--culture leaves out the other languages. --raw is the Management API's own response.
 
   umb get /articles/first
   umb get <id> --json --pick name,values.title
@@ -136,6 +136,7 @@ Values
   --yes        do it without asking
   --plan <id>  do what the plan with this id said, and stop if something changed since
   --no-input   never ask, only show the plan
+  --json       the plan and the result as JSON, without asking
   --publish    publish the changed cultures afterwards, with any earlier draft changes
                in them
 
@@ -172,6 +173,7 @@ Values
   --yes          do it without asking
   --plan <id>    do what the plan with this id said, and stop if something changed since
   --no-input     never ask, only show the plan
+  --json         the plan and the result as JSON, without asking
 ```
 
 ### block
@@ -207,10 +209,9 @@ Values
   --yes          do it without asking
   --plan <id>    do what the plan with this id said, and stop if something changed since
   --no-input     never ask, only show the plan
+  --json         the plan and the result as JSON, without asking
   --publish      publish the page afterwards
-  --json         JSON, also in a terminal
-  --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
-  --all          print a long result instead of saving it to a file
+  --culture      the language, on a page that has several
 ```
 
 ### publish
@@ -223,6 +224,7 @@ shows what visitors will see change.
   --yes        do it without asking
   --plan <id>  do what the plan with this id said, and stop if something changed since
   --no-input   never ask, only show the plan
+  --json       the plan and the result as JSON, without asking
 ```
 
 ### unpublish
@@ -234,6 +236,7 @@ Takes it offline, and everything below it. The plan shows what refers to it.
   --yes          do it without asking
   --plan <id>    do what the plan with this id said, and stop if something changed since
   --no-input     never ask, only show the plan
+  --json         the plan and the result as JSON, without asking
 ```
 
 ### move
@@ -245,6 +248,7 @@ Moves a page, a media item or a library element, with everything below it.
   --yes          do it without asking
   --plan <id>    do what the plan with this id said, and stop if something changed since
   --no-input     never ask, only show the plan
+  --json         the plan and the result as JSON, without asking
 ```
 
 ### copy
@@ -257,6 +261,7 @@ it too.
   --yes        do it without asking
   --plan <id>  do what the plan with this id said, and stop if something changed since
   --no-input   never ask, only show the plan
+  --json       the plan and the result as JSON, without asking
 ```
 
 ### trash
@@ -268,6 +273,7 @@ Moves it and everything below it to the recycle bin. The plan shows what refers 
   --yes          do it without asking
   --plan <id>    do what the plan with this id said, and stop if something changed since
   --no-input     never ask, only show the plan
+  --json         the plan and the result as JSON, without asking
 ```
 
 ### upload
@@ -281,6 +287,7 @@ one.
   --yes        do it without asking
   --plan <id>  do what the plan with this id said, and stop if something changed since
   --no-input   never ask, only show the plan
+  --json       the plan and the result as JSON, without asking
 ```
 
 ## Everything else
@@ -318,11 +325,12 @@ APIs from packages. --refresh reads it again.
   umb api PutDocumentById --help
 
 Path, query and header parameters go by name. Repeat a name for a list.
+The id of a plan covers what you send, not what is on the site.
   --yes          do it without asking
   --plan <id>    do what the plan with this id said, and stop if something changed since
   --no-input     never ask, only show the plan
-  --json         JSON, also in a terminal
-  --pick a,b.c   only these fields. Lists are walked: --pick items.id,items.name
+  --json         the plan and the result as JSON, without asking
+  --pick a,b.c   only these fields of the answer
   --all          print a long result instead of saving it to a file
 ```
 
@@ -383,9 +391,9 @@ Removes the credentials that "umb login" saved for this site, and its cached tok
 ```umb title="umb help doctor"
 umb doctor [--site <name>]
 
-Checks umb.json, the site, your sign-in, the APIs, the installed versions and the agent
-skill, and says how to fix what is wrong. It changes nothing on the site, and ends with
-exit code 1 when there is a problem.
+Checks umb.json, the site, your sign-in, the APIs and the installed versions, and says
+how to fix what is wrong. It changes nothing on the site, and ends with exit code 1 when
+there is a problem.
   --json        JSON, also in a terminal
   --pick a,b.c  only these fields. Lists are walked: --pick items.id,items.name
   --all         print a long result instead of saving it to a file
@@ -396,7 +404,8 @@ exit code 1 when there is a problem.
 ```umb title="umb help skill"
 umb skill
 
-Prints the agent skill for this version. To install it for your agent:
+Prints a guide for agents that fits this version. An agent can also have it as a skill,
+so it knows the commands before it needs them. That is optional:
 
   npx skills add thebuilder/umbraco-cli
 ```

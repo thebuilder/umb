@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { fstatSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { isAgent } from './config.ts'
 import { json } from './style.ts'
 import { missing, pick } from './values.ts'
 
@@ -58,12 +59,12 @@ export function print(data: unknown, options: OutputOptions = {}, text?: () => s
   }
   const output = asText ? text() : typeof value === 'string' ? plain(value) : json(escape(JSON.stringify(value, null, process.stdout.isTTY ? 2 : undefined) ?? ''))
   if (!output) return
-  if (process.stdout.isTTY && !options.all) return page(output)
+  if (process.stdout.isTTY && !options.all && !isAgent()) return page(output)
   if (output.length <= limit || options.all || isFile()) return console.log(output)
 
   const file = join(mkdtempSync(join(tmpdir(), 'umb-')), asText || typeof value === 'string' ? 'result.txt' : 'result.json')
   writeFileSync(file, output, { mode: 0o600 })
   console.error(`The result has ${output.length} characters, so it is in ${file}`)
   if (!asText && typeof value !== 'string') console.error(`Shape: ${outline(value).slice(0, 2000)}`)
-  console.error('Narrow it with --pick a,b.c or a smaller take, or print it with --all.')
+  console.error('Narrow it with --pick a,b.c or a smaller --take, or print it with --all.')
 }

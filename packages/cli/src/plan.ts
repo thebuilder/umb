@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Client, Reply, RequestOptions } from './client.ts'
+import { isAgent } from './config.ts'
 import { CliError } from './errors.ts'
 import { confirm } from './prompt.ts'
 import { bold, clean, diffLine, dim } from './style.ts'
@@ -22,6 +23,8 @@ export interface WriteOptions {
   yes?: boolean
   plan?: string
   noInput?: boolean
+  /** Prints the plan and the result as JSON, and never asks. */
+  json?: boolean
   /** For a program that draws the screen itself, such as umb browse: it gets the plan with its id, and nothing is printed. */
   show?: (plan: Plan, id: string) => void
 }
@@ -29,9 +32,9 @@ export interface WriteOptions {
 /** The plan somebody agreed to is not what would happen now. */
 export class PlanChanged extends CliError {}
 
-/** Prints what was done, unless another program shows it. */
-export const say = (options: WriteOptions, text: string) => {
-  if (!options.show) console.log(text)
+/** Prints how a write ended, unless another program shows it. */
+export const say = (options: WriteOptions, message: string, result: { applied: boolean; [more: string]: unknown } = { applied: true }) => {
+  if (!options.show) console.log(options.json ? JSON.stringify({ ...result, message }) : message)
 }
 
 const fingerprint = (client: Client, plan: Plan) =>
@@ -52,12 +55,16 @@ export async function apply(client: Client, plan: Plan, options: WriteOptions): 
     return client.request(plan.method, plan.path, plan.options)
   }
   if (options.plan !== undefined && options.plan !== id) {
-    throw new PlanChanged(`The plan is now ${id}, not ${options.plan}. Something changed since. Run it without --plan and look again.`)
+    throw new PlanChanged(`The plan is now ${id}, not ${options.plan}. The content or the command is not the same as in that plan. Run it without --plan and look again.`)
   }
   if (!options.yes) {
     if (options.show) return void options.show(plan, id)
+    if (options.json) {
+      console.log(JSON.stringify({ applied: false, plan: id, title: plan.title, site: client.site.name, address: client.site.origin, method: plan.method, path: plan.path, details: plan.details ?? [] }))
+      return undefined
+    }
     console.log([bold(clean(plan.title)), `on ${client.site.name} (${client.site.origin})`, '', ...(plan.details ?? []).map((line) => diffLine(clean(line))), ...(plan.details?.length ? [''] : [])].join('\n'))
-    if (!options.noInput && process.stdin.isTTY && process.stdout.isTTY) {
+    if (!options.noInput && process.stdin.isTTY && process.stdout.isTTY && !isAgent()) {
       if (await confirm('Do it?')) return send()
       console.log(dim('Nothing is changed.'))
       return undefined

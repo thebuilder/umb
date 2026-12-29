@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Install umb, sign in to a site and give your agent the skill.
+description: Install umb, sign in to a site and try it with your agent.
 seo:
   image: /og/quickstart.png
 ---
@@ -34,13 +34,15 @@ umb status
 This shows the site, its Umbraco version, the API user and how far agents may go.
 
 </Step>
-<Step title="Add the skill for your agent">
+<Step title="Use it with your agent">
+
+Ask for something, such as "Use umb to list the articles without a summary on our local Umbraco site". The agent finds the commands with `umb help`.
+
+If you want, add the skill, so that your agent knows them from the start:
 
 ```umb title="Terminal"
 npx skills add thebuilder/umbraco-cli
 ```
-
-[skills](https://skills.sh) puts it where your agent looks. Then ask for something, such as "List the articles without a summary on our local Umbraco site".
 
 </Step>
 </Steps>

@@ -102,6 +102,25 @@ test('it finds half of the environment, and an API key that is refused', async (
   assert.deepEqual((await doctor()).problems, ['Delivery API'])
 })
 
+test('a file that is broken is named, and the other checks go on', async () => {
+  const credentials = join(home, 'config/umb/credentials.json')
+  for (const text of ['{', 'null']) {
+    writeFileSync(credentials, text)
+    const { of, problems } = await doctor()
+    assert.deepEqual(problems, ['Credentials'])
+    assert.ok(of('Credentials')!.detail.includes(credentials))
+    assert.ok(of('umb'))
+  }
+  signIn({})
+  writeFileSync(join(home, 'umb.json'), 'null')
+  assert.ok((await doctor()).problems.includes('umb.json'))
+})
+
+test('a cache that cannot be written does not stop a command', async () => {
+  writeFileSync(join(home, 'cache'), 'not a folder')
+  assert.deepEqual((await doctor()).problems, [])
+})
+
 /** The check runs on its own after the command, so wait for what it writes. */
 async function checked() {
   for (let i = 0; i < 100; i++) {
@@ -131,6 +150,29 @@ test('an agent, CI and somebody who turned it off hear nothing, and npm is not a
   assert.equal(asked, 0)
 })
 
+test('a broken note about versions is written again', async () => {
+  latest = '99.0.0'
+  mkdirSync(join(home, 'cache/umb'), { recursive: true })
+  writeFileSync(join(home, 'cache/umb/update.json'), 'null')
+  await umb(['help'], { person: true })
+  await checked()
+})
+
+test('a registry that never finishes its answer does not hold doctor up', async () => {
+  const slow = http.createServer((_, response) => {
+    response.writeHead(200)
+    const drip = setInterval(() => response.write(' '), 200)
+    response.on('close', () => clearInterval(drip))
+  })
+  await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve))
+  const started = Date.now()
+  const { code } = await doctor({ env: { npm_config_registry: `http://127.0.0.1:${(slow.address() as { port: number }).port}` } })
+  slow.closeAllConnections()
+  slow.close()
+  assert.equal(code, 0)
+  assert.ok(Date.now() - started < 8000)
+})
+
 test('an older version on npm is not news', async () => {
   mkdirSync(join(home, 'cache/umb'), { recursive: true })
   writeFileSync(join(home, 'cache/umb/update.json'), JSON.stringify({ latest: '0.0.9', checked: Date.now() }))
@@ -138,7 +180,8 @@ test('an older version on npm is not news', async () => {
 })
 
 test('it finds a skill from another version, in the project or for the user', async () => {
-  assert.equal((await doctor()).of('Agent skill')!.status, 'note')
+  // The skill is optional, so nothing is said without one.
+  assert.equal((await doctor()).of('Agent skill'), undefined)
   const place = (folder: string, text: string) => {
     mkdirSync(join(folder, '.agents/skills/umbraco-cli'), { recursive: true })
     writeFileSync(join(folder, '.agents/skills/umbraco-cli/SKILL.md'), text)
@@ -149,7 +192,8 @@ test('it finds a skill from another version, in the project or for the user', as
   place(home, current.replace('umb api', 'umb call'))
   assert.equal((await doctor()).of('Agent skill')!.fix, 'npx skills update umbraco-cli --global')
   const user = mkdtempSync(join(tmpdir(), 'umb-user-'))
-  const { problems, of } = await doctor({ env: { HOME: user, USERPROFILE: user } })
-  assert.deepEqual(problems, ['Agent skill'])
+  const { code, of } = await doctor({ env: { HOME: user, USERPROFILE: user } })
+  assert.equal(code, 0)
+  assert.equal(of('Agent skill')!.status, 'note')
   assert.equal(of('Agent skill')!.fix, 'npx skills update umbraco-cli')
 })

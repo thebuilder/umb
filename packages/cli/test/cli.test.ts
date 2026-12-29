@@ -92,7 +92,7 @@ test('a plan that no longer fits is refused', async () => {
   // The page's other fields count too, so change one that the command does not touch.
   const same = await umb(['set', id, 'other=x', '--plan', plan])
   assert.equal(same.code, 2)
-  assert.match(same.err, /Something changed/)
+  assert.match(same.err, /not the same as in that plan/)
   assert.equal(writes().length, 0)
 })
 

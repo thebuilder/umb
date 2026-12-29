@@ -9,7 +9,7 @@ import { block, blockUsage, isAction } from './blocks.ts'
 import { loadCatalog } from './catalog.ts'
 import { Client } from './client.ts'
 import { chooseSite, use } from './choose.ts'
-import { saveCredentials } from './config.ts'
+import { readCredentials, resolveSite, saveCredentials } from './config.ts'
 import * as content from './content.ts'
 import { shortForm } from './check.ts'
 import { doctor } from './doctor.ts'
@@ -65,7 +65,7 @@ const flags = {
 
 type Flag = keyof typeof flags
 
-const write: Flag[] = ['yes', 'plan', 'no-input']
+const write: Flag[] = ['yes', 'plan', 'no-input', 'json']
 const output: Flag[] = ['json', 'pick', 'all']
 /** The flags each command reads. Any other flag is an error, so a mistyped one never passes unnoticed. */
 const accepted: Record<string, Flag[]> = {
@@ -87,7 +87,7 @@ const accepted: Record<string, Flag[]> = {
   create: [...write, 'culture', 'name', 'publish', 'parent', 'kind'],
   publish: [...write, 'culture'],
   unpublish: [...write, 'culture'],
-  trash: [...write, 'culture'],
+  trash: [...write],
   block: [...write, ...output, 'culture', 'publish', 'before', 'after', 'in'],
   move: [...write],
   copy: [...write, 'below'],
@@ -109,7 +109,11 @@ function parse(argv: string[]) {
   try {
     parsed = parseArgs({ args: argv, options: flags, allowPositionals: true })
   } catch (error) {
-    throw new CliError((error as Error).message)
+    const flag = /^Unknown option '(--?[^']+)'/.exec((error as Error).message)?.[1]
+    if (!flag) throw new CliError((error as Error).message)
+    const near = nearest(flag.replace(/^-+/, ''), Object.keys(flags))
+    const value = argv[argv.indexOf(flag) + 1]
+    throw new CliError(`There is no ${flag}.${near ? ` Did you mean --${near}?` : ['set', 'create', 'block', 'upload'].includes(argv[0]!) && value ? ` A value goes without dashes: ${flag.slice(2)}=${/\s/.test(value) ? `"${value}"` : value}` : ''}`)
   }
   // An empty value is a shell variable that was not set. Taking it as "no value" would drop a check such as --plan.
   for (const [name, value] of Object.entries(parsed.values)) {
@@ -164,13 +168,14 @@ async function run(argv: string[]) {
   if (o.version) return console.log(version())
   const topic = command === 'help' ? args[0] : command
   if (topic && renamed[topic]) throw new CliError(renamed[topic])
-  if (topic && !accepted[topic]) throw new CliError(`Unknown command "${topic}".${suggest(topic, topics)} Run "umb help" for the list.`)
+  if (topic && !accepted[topic]) throw new CliError(`Unknown command "${topic}".${suggest(topic, topics)} Run "umb help" for the list.`, Exit.usage, { next: ['umb help'] })
   // The site knows its operations, so their help comes from there.
   const operationHelp = command === 'api' && o.help && args.length > 0
   if (!command || command === 'help' || (o.help && !operationHelp)) return console.log(fit(help(topic)))
   const allowed = accepted[command]!
+  if (command === 'trash' && o.culture) throw new CliError('"umb trash" takes every culture. To take one offline, use "umb unpublish <id> --culture ...".')
   const wrong = (Object.keys(o) as Flag[]).find((f) => f !== 'site' && f !== 'help' && !allowed.includes(f))
-  if (wrong) throw new CliError(`"umb ${command}" does not take --${wrong}.${allowed.length ? ` It takes: ${allowed.map((f) => `--${f}`).join(', ')}.` : ''} "umb help ${command}" explains them.`)
+  if (wrong) throw new CliError(`"umb ${command}" does not take --${wrong}.${allowed.length ? ` It takes: ${[...new Set(allowed)].map((f) => `--${f}`).join(', ')}.` : ''} "umb help ${command}" explains them.`, Exit.usage, { next: [`umb help ${command}`] })
   const extra = args[most[command] ?? Infinity]
   if (extra !== undefined) throw new CliError(`"umb ${command}" does not know what to do with "${extra}".`)
 
@@ -180,19 +185,26 @@ async function run(argv: string[]) {
   if (command === 'browse') return browse(o.site)
   if (command === 'doctor') return doctor(o.site, { version: version(), browse: browsePackage()?.version, skill: skill() }, o)
 
+  if (command === 'logout') {
+    const site = resolveSite(o.site)
+    const saved = readCredentials()[site.origin] !== undefined
+    if (saved) {
+      new Client({ ...site, credentials: readCredentials()[site.origin] }).forgetToken()
+      saveCredentials(site.origin, undefined)
+    }
+    console.log(saved ? `Removed the credentials for ${site.origin}.` : `There are no saved credentials for ${site.origin}.`)
+    if (site.fromEnv) console.error('The UMBRACO_ variables still sign in to it. Unset them to stop that.')
+    return
+  }
+
   const site = await chooseSite(o.site, { noInput: o['no-input'] })
   if (site.switched) console.error(dim(`Using ${clean(site.name)} (${site.origin})`))
-  if (command === 'logout') {
-    new Client(site).forgetToken()
-    saveCredentials(site.origin, undefined)
-    return console.log(`Removed the credentials for ${site.origin}.`)
-  }
   if (command === 'access') return setAccess(site, parseAccess(need(args[0], 'access <read|write|delete|admin>')))
 
   const client = new Client(site)
   const take = count(o.take, 'take')
   // The id of a plan says that somebody saw it, so it needs no --yes.
-  const go = { yes: o.yes || o.plan !== undefined, noInput: o['no-input'], plan: o.plan }
+  const go = { yes: o.yes || o.plan !== undefined, noInput: o['no-input'], plan: o.plan, json: o.json }
   const options = { ...go, culture: o.culture, name: o.name, publish: o.publish, parent: o.parent, type: o.type }
 
   if (command === 'open' && !args[0]) return open(client, undefined, o)
@@ -222,7 +234,7 @@ async function run(argv: string[]) {
   // "umb get document-type article": two words without a value name a resource and which one. Content needs only its id or path.
   let resource: string | undefined
   let kinds: content.Kind[] | undefined
-  if ((command === 'get' || command === 'set') && /^[a-z][a-z-]*$/.test(args[0] ?? '') && args[1] && !args[1].includes('=')) {
+  if ((command === 'get' || command === 'set') && /^[a-z][a-z-]*$/.test(args[0] ?? '') && args[1] && (/^(https?:\/)?\//i.test(args[1]) || !args[1].includes('='))) {
     const word = args[0]!
     const kind = content.kinds.find((k) => k === word)
     if (kind) {
@@ -273,18 +285,23 @@ async function run(argv: string[]) {
       const kind: TypeKind = o.media ? 'media-type' : 'document-type'
       const model = await Model.load(client, catalog, kind)
       if (!args.length) return print(model.types.map((t) => model.summary(t)), o, () => model.types.map((t) => model.describe(t)).join('\n\n'))
+      // Several types in JSON are one list, so a parser can read it.
+      const asList = args.length > 1 && (o.json || o.pick !== undefined)
+      const list: unknown[] = []
+      const show = (value: unknown, text?: () => string) => (asList ? void list.push(value) : print(value, o, text))
       for (const name of args) {
         const [alias, propertyAlias] = name.split('.')
         const type = model.find(alias!)
         if (!propertyAlias) {
-          print(model.summary(type), o, () => model.describe(type))
+          show(model.summary(type), () => model.describe(type))
           continue
         }
         const property = model.properties(type).find((p) => p.alias.toLowerCase() === propertyAlias.toLowerCase())
         if (!property) throw new CliError(`${type.alias} has no property "${propertyAlias}". It has: ${model.properties(type).map((p) => p.alias).join(', ')}.`)
         const schema = (await valueSchemas(client, catalog, [property.dataType.id])).get(property.dataType.id)
-        print({ property: property.alias, dataType: model.dataTypes.get(property.dataType.id), ...(shortForm(property.alias, schema) ? { set: shortForm(property.alias, schema) } : {}), value: schema ?? 'This site has no value schema for it. Look at an existing item with "umb get".' }, o)
+        show({ property: property.alias, dataType: model.dataTypes.get(property.dataType.id), ...(shortForm(property.alias, schema) ? { set: shortForm(property.alias, schema) } : {}), value: schema ?? 'This site has no value schema for it. Look at an existing item with "umb get".' })
       }
+      if (asList) print(list, o)
       return
     }
     case 'find': {
@@ -296,7 +313,8 @@ async function run(argv: string[]) {
         reject('get', resource, ['culture', 'raw'])
         return getResource(client, catalog, resource, args[1]!, o)
       }
-      const target = await locate(kinds)
+      const found = await locate(kinds)
+      const target = o.culture && !o.raw ? content.inCulture(found, o.culture) : found
       if (o.raw) return print(target.item, o)
       const item = await content.summarize(client, target)
       return print(item, o, process.stdout.isTTY ? () => content.renderItem(client, cleanAll(item)) : undefined)
@@ -314,16 +332,16 @@ async function run(argv: string[]) {
       if (o.kind && !content.kinds.includes(o.kind as content.Kind)) throw new CliError(`--kind takes ${content.kinds.join(', ')}.`)
       return content.create(client, catalog, need(args[0], 'create <type> --parent <id> --name <name> alias=value ...'), args.slice(1), { ...options, kind: o.kind as content.Kind | undefined })
     case 'publish':
-      return content.publish(client, await locate(['document', 'element']), options)
+      return content.publish(client, await locate(), options)
     case 'unpublish':
-      return content.unpublish(client, catalog, await locate(['document', 'element']), options)
+      return content.unpublish(client, catalog, await locate(), options)
     case 'trash':
       return content.trash(client, catalog, await locate(), options)
     case 'block': {
       const [action, reference, ...rest] = args
       if (!isAction(action) || !reference) throw new CliError(`Usage:\n${blockUsage}`)
       const target = await content.locate(client, catalog, reference, { culture: o.culture })
-      return block(client, catalog, action, target, rest, { ...options, json: o.json, pick: o.pick, all: o.all, place: { before: o.before, after: o.after, in: o.in } })
+      return block(client, catalog, action, target, rest, { ...options, pick: o.pick, all: o.all, place: { before: o.before, after: o.after, in: o.in } })
     }
     case 'move':
       return content.move(client, catalog, await locate(), need(args[1], 'move <id or path> <new parent or root>'), options)
@@ -340,12 +358,11 @@ process.stdout.on('error', (error: NodeJS.ErrnoException) => {
   throw error
 })
 
-/** The error as data, for a program that asked for JSON. Commands in quotes in the message are what to run next. */
+/** The error as data, for a program that asked for JSON. */
 function errorJson(error: CliError) {
   const [first, ...details] = error.message.split('\n')
-  const next = [...error.message.matchAll(/"(umb [^"]+)"/g)].map((m) => m[1])
   const code = Object.entries(Exit).find(([, exit]) => exit === error.exitCode)?.[0]
-  return JSON.stringify({ error: { code, exitCode: error.exitCode, message: first, ...(details.length ? { details } : {}), ...(next.length ? { next } : {}) } })
+  return JSON.stringify({ error: { code, exitCode: error.exitCode, message: first, ...(details.length ? { details } : {}), ...(error.next ? { next: error.next } : {}), ...(error.askPerson ? { askPerson: error.askPerson } : {}) } })
 }
 
 async function main(argv: string[]) {
@@ -355,7 +372,7 @@ async function main(argv: string[]) {
     if (error instanceof CliError) {
       const [first, ...rest] = error.message.split('\n')
       if (argv.includes('--json')) console.log(errorJson(error))
-      else console.error([red(first!), ...rest].join('\n'))
+      else console.error([red(first!), ...rest, ...(error.next?.includes('umb doctor') ? ['"umb doctor" checks the setup.'] : [])].join('\n'))
       process.exitCode = error.exitCode
     } else {
       console.error((error as Error).stack ?? error)

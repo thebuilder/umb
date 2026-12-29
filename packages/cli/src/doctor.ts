@@ -3,8 +3,8 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { loadCatalog } from './catalog.ts'
 import { Client, managementApi } from './client.ts'
-import { isPerson, parseOrigin, projectSites, readProject, resolveSite, type Site } from './config.ts'
-import { CliError, Exit } from './errors.ts'
+import { isPerson, parseOrigin, readCredentials, readProject, resolveSite, type Site } from './config.ts'
+import { Exit } from './errors.ts'
 import { type OutputOptions, print } from './output.ts'
 import { bold, clean, dim } from './style.ts'
 import { installCommand, isNewer, latestVersion } from './update.ts'
@@ -19,7 +19,7 @@ interface Check {
 
 const set = (name: string) => Boolean(process.env[name]?.trim())
 
-/** The agent skill where skills.sh puts it: in this project, in a folder above it, or for this user. */
+/** The agent skill where skills.sh puts it, if somebody installed it. It is optional, so nothing asks for it: in this project, in a folder above it, or for this user. */
 function installedSkills(): { path: string; global: boolean }[] {
   const folders = [homedir()]
   for (let dir = process.cwd(); ; dir = dirname(dir)) {
@@ -41,8 +41,7 @@ export async function doctor(requested: string | undefined, installed: { version
     try {
       return await work()
     } catch (error) {
-      if (!(error instanceof CliError)) throw error
-      add(check, 'problem', error.message, fix)
+      add(check, 'problem', (error as Error).message, fix)
       return undefined
     }
   }
@@ -51,9 +50,9 @@ export async function doctor(requested: string | undefined, installed: { version
   await attempt('umb.json', () => {
     const { path, file } = readProject()
     if (!path) return add('umb.json', 'note', 'none in this folder or above it')
-    const names = projectSites().map((s) => s.name)
+    const names = Object.keys(file.sites ?? {})
     if (file.default && !file.sites?.[file.default]) return add('umb.json', 'problem', `${path} has the default "${file.default}", which is not one of its sites: ${names.join(', ') || 'none'}`, 'Change the default in umb.json.')
-    for (const s of projectSites()) parseOrigin(s.address)
+    for (const address of Object.values(file.sites ?? {})) parseOrigin(address)
     add('umb.json', 'ok', `${path}, with ${names.join(', ') || 'no sites'}`)
   }, 'Correct umb.json.')
 
@@ -61,10 +60,11 @@ export async function doctor(requested: string | undefined, installed: { version
   if (id || secret) {
     const missing = [!address && 'UMBRACO_BASE_URL', !id && 'UMBRACO_CLIENT_ID', !secret && 'UMBRACO_CLIENT_SECRET'].filter(Boolean)
     if (missing.length) add('Environment', 'problem', `${missing.join(' and ')} ${missing.length > 1 ? 'are' : 'is'} not set, so the other UMBRACO_ variables are not used to sign in`, 'Set all three, or none.')
-    else add('Environment', 'ok', 'the site and the API user come from UMBRACO_ variables')
+    else add('Environment', 'ok', 'UMBRACO_BASE_URL, UMBRACO_CLIENT_ID and UMBRACO_CLIENT_SECRET are set')
   }
 
-  const site = await attempt('Site', () => resolveSite(requested))
+  const saved = await attempt('Credentials', readCredentials, 'Correct the file, or delete it and sign in again.')
+  const site = saved && (await attempt('Site', () => resolveSite(requested)))
   if (site) {
     const from = requested ? 'from --site' : address ? 'from UMBRACO_BASE_URL' : site.switched ? 'from "umb use"' : 'the default in umb.json'
     add('Site', 'ok', `${site.name} (${site.origin}), ${from}`)
@@ -90,7 +90,7 @@ export async function doctor(requested: string | undefined, installed: { version
     client.forgetToken()
     const user = await attempt('Sign-in', () => client.get('user/current'), site.fromEnv ? 'Check UMBRACO_CLIENT_ID and UMBRACO_CLIENT_SECRET.' : `Check the API user in Umbraco, then run "${login}" again.`)
     if (!user) return
-    add('Sign-in', 'ok', `${user.name}${user.isAdmin ? ', an administrator' : ''}`)
+    add('Sign-in', 'ok', `${user.name}${user.isAdmin ? ', an administrator' : ''}${site.fromEnv ? ', from the UMBRACO_ variables' : ''}`)
     add('Access', 'ok', `${site.access}${set('UMBRACO_ACCESS') ? ', with UMBRACO_ACCESS set' : ''}`)
 
     await attempt('Umbraco', async () => {
@@ -116,8 +116,7 @@ export async function doctor(requested: string | undefined, installed: { version
   const plain = (text: string) => text.replaceAll('\r\n', '\n').trim()
   const skills = installedSkills()
   const outdated = skills.filter((s) => plain(readFileSync(s.path, 'utf8')) !== plain(installed.skill))
-  if (!skills.length) add('Agent skill', 'note', 'not installed here', 'npx skills add thebuilder/umbraco-cli')
-  for (const s of outdated) add('Agent skill', 'problem', `${s.path} is not the one for umb ${installed.version}, so an agent can get old commands from it`, `npx skills update umbraco-cli${s.global ? ' --global' : ''}`)
+  for (const s of outdated) add('Agent skill', 'note', `${s.path} is not the one for umb ${installed.version}, so an agent can get old commands from it`, `npx skills update umbraco-cli${s.global ? ' --global' : ''}`)
   if (skills.length && !outdated.length) add('Agent skill', 'ok', `fits umb ${installed.version}`)
 
   const problems = checks.filter((c) => c.status === 'problem').length

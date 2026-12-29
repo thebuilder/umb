@@ -18,13 +18,14 @@ It needs Node.js 22.21 or later and Umbraco 17, 18 or 19. Nothing is installed i
 
    The credentials are saved for your user, outside the project. `umb.json` gets the address and can be
    committed.
-3. Add the skill for your agent:
+3. If you want, add the skill for your agent:
 
    ```bash
    npx skills add thebuilder/umbraco-cli
    ```
 
-   [skills](https://skills.sh) puts it where your agent looks. `umb skill` prints the one for your version.
+   With it your agent knows the commands from the start. Without it, it can find its way with `umb help` and
+   `umb skill`, which prints the same guide.
 
 For CI and cloud agents, set `UMBRACO_BASE_URL`, `UMBRACO_CLIENT_ID` and `UMBRACO_CLIENT_SECRET` instead of
 signing in, all three. `UMBRACO_API_KEY` is the Delivery API key and `UMBRACO_ACCESS` the access level, which is
@@ -53,10 +54,12 @@ Do it? [y/N]
 ```
 
 Without a terminal, as in most agents and scripts, or with `--no-input`, it does not ask. It prints the plan and its id, and nothing changes until
-you run the command again with `--plan <id>`. That stops if the content changed in between.
+you run the command again with `--plan <id>`. That stops if the content changed in between. For `umb api` the plan covers
+only what you send. A script that should go ahead without a plan needs `--yes`: a command that only shows its plan also
+ends with exit code 0. `--json` gives the plan and the result as JSON.
 
 In a terminal the output has colours, columns and a pager. Elsewhere it is compact text, or JSON from `get`,
-`api` and `delivery`. `--json` gives JSON from every command that reads.
+`api` and `delivery`. `--json` gives JSON from every command that reads or writes.
 
 `umb help` lists the commands and `umb help set` explains one.
 
@@ -76,8 +79,10 @@ umb set document-type article 'properties[alias=title].name=Heading'
 
 ## When something is wrong
 
-`umb doctor` checks `umb.json`, the site, your sign-in, the APIs and the agent skill, and says how to fix what is wrong. At a terminal,
+`umb doctor` checks `umb.json`, the site, your sign-in, the APIs and the installed versions, and says how to fix what is wrong. At a terminal,
 `umb` tells you at most once a day about a new version. `NO_UPDATE_NOTIFIER=1` turns that off.
+
+`umb open <id or path>` opens an item in the backoffice, or with `--published` as visitors see it.
 
 ## Any operation
 

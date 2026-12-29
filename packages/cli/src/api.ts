@@ -6,9 +6,10 @@ import { type Client, managementApi, type Query, type RequestOptions } from './c
 import { CliError, Exit } from './errors.ts'
 import { type OutputOptions, print } from './output.ts'
 import { bold, columns, dim, oneLine } from './style.ts'
-import { apply, type WriteOptions } from './plan.ts'
+import { searchable } from './content.ts'
+import { apply, say, type WriteOptions } from './plan.ts'
 import { Model } from './schema.ts'
-import { change, diff, parseAssignment, parseJson, readInput } from './values.ts'
+import { change, diff, nearest, parseAssignment, parseJson, readInput } from './values.ts'
 
 const isJson = (type: string | undefined) => type !== undefined && /[/+]json$/.test(type)
 const shortPath = (path: string) => path.replace(/^\/umbraco\/(management|delivery)\/api/, '')
@@ -21,11 +22,15 @@ function describeApi(catalog: Catalog, words: string[], options: OutputOptions &
     return print({ source: catalog.source, groups }, options, () => [`${catalog.operations.length} operations, from ${catalog.source}.`, groups.map((g) => `${g.group} (${g.operations})`).join(', '), '', 'Search with "umb api <words>". See one with "umb api <operation id> --help".'].join('\n'))
   }
   const text = words.join(' ')
-  const exact = words.length === 1 ? catalog.find(text) : undefined
+  // A finished command with --help after it asks about its operation.
+  const exact = catalog.find(words[0]!) ?? (isMethod(words[0]!) && words[1] ? atPath(catalog, words[0]!, words[1]) : undefined)
   if (exact) return print({ ...listed(exact), parameters: exact.parameters, body: exact.body && catalog.shape(exact.api, exact.body.schema), response: exact.response && catalog.shape(exact.api, exact.response) }, options, () => describeOperation(catalog, exact, options.response))
   const group = catalog.tags.find((t) => t.toLowerCase() === text.toLowerCase())
   const found = group ? catalog.operations.filter((o) => `${o.api}/${o.tag}` === group) : catalog.search(text)
-  if (!found.length) throw new CliError(`No operation matches "${text}". Run "umb api" for the groups.`)
+  if (!found.length) {
+    const near = nearest(text, catalog.operations.map((o) => o.id))
+    throw new CliError(`No operation matches "${text}". ${near ? `Did you mean "${near}"?` : 'Run "umb api" for the groups.'}`, Exit.usage, { next: [near ? `umb api ${near} --help` : 'umb api'] })
+  }
   const take = options.take ?? 20
   if (found.length > take) console.error(`${found.length - take} more, see them with --take ${found.length}`)
   const shown = found.slice(0, take)
@@ -43,6 +48,10 @@ function describeOperation(catalog: Catalog, o: Operation, response?: boolean): 
   lines.push(`Run it: umb api ${o.id}${sample}${isJson(o.body?.type) ? " --body '{...}'" : ''}`)
   return lines.join('\n')
 }
+
+/** The operation behind an address such as /umbraco/management/api/v1/document/<id>. */
+const atPath = (catalog: Catalog, method: string, path: string) =>
+  catalog.operations.find((o) => o.method === method.toUpperCase() && new RegExp(`^${o.path.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{[^}]+\}/g, '[^/]+')}$`, 'i').test(path.split('?')[0]!))
 
 const isMethod = (word: string) => /^(get|head|post|put|patch|delete)$/i.test(word)
 const readBody = (body: string) => parseJson(/^\s*[[{]/.test(body) ? body : readInput(body.replace(/^@/, '')), '--body')
@@ -96,7 +105,7 @@ async function call(client: Client, catalog: Catalog, args: string[], options: W
     }
   }
   const missing = operation?.parameters.filter((p) => (p.in === 'path' ? path.includes(`{${p.name}}`) : p.in === 'query' && p.required && !query[p.name])) ?? []
-  if (missing.length) throw new CliError(`${operation!.id} needs ${missing.map((p) => `${p.name}=...`).join(' ')}. "umb api ${operation!.id} --help" explains them.`)
+  if (missing.length) throw new CliError(`${operation!.id} needs ${missing.map((p) => `${p.name}=...`).join(' ')}. "umb api ${operation!.id} --help" explains them.`, Exit.usage, { next: [`umb api ${operation!.id} --help`] })
 
   const json = options.body === undefined ? undefined : readBody(options.body)
   if (isJson(operation?.body?.type) && json === undefined && catalog.resolve(operation!.api, operation!.body!.schema).required?.length) {
@@ -119,8 +128,9 @@ async function call(client: Client, catalog: Catalog, args: string[], options: W
   const formFields = form && (await Promise.all([...form].map(async ([k, v]) => [k, typeof v === 'string' ? v : Buffer.from(await v.arrayBuffer()).toString('base64')])))
   const reply = await apply(client, { title: `${operation ? `${operation.id}: ` : ''}${method} ${path}`, method, path, options: request, details: shown, fingerprint: [query, headers, json, formFields] }, options)
   if (!reply) return
-  if (reply.data) print(reply.data, options)
-  else console.log(`Done (${reply.status}).${reply.headers['umb-generated-resource'] ? ` New id: ${reply.headers['umb-generated-resource']}` : ''}`)
+  const made = reply.headers['umb-generated-resource']
+  if (reply.data && (options.pick || !options.json)) print(reply.data, options)
+  else say(options, `Done (${reply.status}).${made ? ` New id: ${made}` : ''}`, { applied: true, status: reply.status, ...(made ? { id: made } : {}), ...(reply.data ? { data: reply.data } : {}) })
 }
 
 /** Finds the GET and PUT pair for a resource such as `data-type`. */
@@ -130,7 +140,7 @@ function pair(catalog: Catalog, resource: string): { get: Operation; put: Operat
   const get = of('GET', path(resource))
   const put = of('PUT', path(resource))
   if (get && put) return { get, put }
-  const names = catalog.operations.filter((o) => o.method === 'PUT' && of('GET', o.path)).map((o) => /\/v1\/([^{]+)\/\{id\}$/.exec(o.path)?.[1])
+  const names = catalog.operations.filter((o) => o.method === 'PUT' && of('GET', o.path)).map((o) => /\/v1\/([^{/]+)\/\{id\}$/.exec(o.path)?.[1])
   throw new CliError(`There is no resource "${resource}" to read and change. Use one of: ${[...new Set(names.filter(Boolean))].join(', ')}.`)
 }
 
@@ -139,7 +149,7 @@ async function resourceAt(client: Client, catalog: Catalog, resource: string, re
   const { get, put } = pair(catalog, resource)
   let id = reference
   if (!/^[0-9a-f-]{36}$/i.test(id)) {
-    if (resource !== 'document-type' && resource !== 'media-type' && resource !== 'member-type') throw new CliError(`Pass the id. "umb find ${reference}" shows it.`)
+    if (resource !== 'document-type' && resource !== 'media-type' && resource !== 'member-type') throw new CliError(`Pass the id. ${searchable.includes(resource) ? `"umb find ${reference} --kind ${resource}" shows it.` : catalog.operations.some((o) => o.path === `${managementApi}/tree/${resource}/root`) ? `"umb tree --kind ${resource}" shows it.` : `Find an operation that lists them with "umb api ${resource}".`}`)
     id = (await Model.load(client, catalog, resource)).find(reference).id
   }
   return { path: get.path.replace('{id}', id), id, put }
@@ -170,7 +180,7 @@ export async function setResource(client: Client, catalog: Catalog, resource: st
   if (dropped.length) throw new CliError(`${resource} has no ${dropped.join(', ')}. "umb api ${put.id} --help" shows its fields.`)
   const details = diff(before, after)
   if (!details.length) {
-    console.log('Nothing to change: it already has these values.')
+    say(options, 'Nothing to change: it already has these values.', { applied: false, id })
     return
   }
   const name = current.name ?? current.alias ?? id
@@ -182,5 +192,5 @@ export async function setResource(client: Client, catalog: Catalog, resource: st
     const gone = added.filter((k) => (stored[k]?.length ?? 0) < after[k].length)
     if (gone.length) throw new CliError(`Umbraco saved ${resource} "${name}" (${id}), but did not keep what was added to ${gone.join(', ')}.${gone.includes('containers') ? ' It leaves out a group or tab without properties, so add one with its properties.' : ''}`, Exit.refused)
   }
-  console.log(`Saved ${resource} "${name}" (${id}).`)
+  say(options, `Saved ${resource} "${name}" (${id}).`, { applied: true, id })
 }
