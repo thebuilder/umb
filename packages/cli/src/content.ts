@@ -14,7 +14,7 @@ import { type Assignment, change, diff, parseAssignment } from './values.ts'
 export type Kind = 'document' | 'media' | 'element'
 export const kinds: Kind[] = ['document', 'media', 'element']
 const typeKind = { document: 'document-type', media: 'media-type', element: 'document-type' } as const
-const typeKey = { document: 'documentType', media: 'mediaType', element: 'documentType' } as const
+export const typeKey = { document: 'documentType', media: 'mediaType', element: 'documentType' } as const
 const operationName = { document: 'Document', media: 'Media', element: 'Element' } as const
 
 const guid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
@@ -29,10 +29,14 @@ export interface ContentOptions extends WriteOptions {
   culture?: string
   name?: string
   publish?: boolean
+  /** What the plan says instead of "Update ...". */
+  title?: string
+  /** What to say after it is saved, next to the usual line. */
+  done?: string
 }
 
 /** The name of an item, or of a folder, which has no variants. */
-const nameOf = (item: any): string => clean(item.variants?.[0]?.name ?? item.name ?? item.id)
+export const nameOf = (item: any): string => clean(item.variants?.[0]?.name ?? item.name ?? item.id)
 
 const url = (kind: Kind, rest: string) => `${managementApi}/${kind}/${rest}`
 
@@ -104,7 +108,7 @@ export async function loadType(client: Client, kind: Kind, id: string): Promise<
   return { type, properties: new Model(types, []).properties(type) }
 }
 
-const label = (entry: { alias: string; culture?: string | null; segment?: string | null }) =>
+export const label = (entry: { alias: string; culture?: string | null; segment?: string | null }) =>
   `${entry.alias}${entry.culture ? `@${entry.culture}` : ''}${entry.segment ? `#${entry.segment}` : ''}`
 
 /** An item in the notation `umb set` takes: `alias`, `alias@culture`, `alias@culture#segment`. */
@@ -137,7 +141,7 @@ interface ValueChange extends Assignment {
 }
 
 /** Reads `alias[@culture][#segment][.path]` and checks it against the type. */
-function readChanges(args: string[], properties: any[], type: ContentType, culture?: string): ValueChange[] {
+export function readChanges(args: string[], properties: any[], type: ContentType, culture?: string): ValueChange[] {
   return args.map((argument) => {
     const assignment = parseAssignment(argument)
     const match = /^([^@#.[\]]+)(?:@([\w-]+))?(?:#([^.[\]]+))?(?:\.(.+)|(\[.+))?$/.exec(assignment.path)
@@ -155,7 +159,7 @@ function readChanges(args: string[], properties: any[], type: ContentType, cultu
 const entryOf = (values: any[], c: ValueChange) => values.find((v) => v.alias === c.alias && (v.culture ?? null) === c.culture && (v.segment ?? null) === c.segment)
 
 /** Text for a value that is not text: JSON, HTML for rich text, or ids for a picker. */
-async function readShortForms(client: Client, schemas: Map<string, any>, changes: ValueChange[], values: any[]) {
+export async function readShortForms(client: Client, schemas: Map<string, any>, changes: ValueChange[], values: any[]) {
   for (const c of changes) {
     const schema = schemas.get(c.property.dataType.id)
     if (c.inside || c.json || !schema || !mismatches(schema, c.value).length) continue
@@ -173,7 +177,7 @@ async function readShortForms(client: Client, schemas: Map<string, any>, changes
 }
 
 /** Umbraco answers 200 to a value that does not fit and can store nothing, which loses the old value. */
-async function checkValues(client: Client, type: ContentType, schemas: Map<string, any>, changes: ValueChange[], before: any[], after: any[]): Promise<string[]> {
+export async function checkValues(client: Client, type: ContentType, schemas: Map<string, any>, changes: ValueChange[], before: any[], after: any[]): Promise<string[]> {
   const warnings: string[] = []
   for (const c of changes) {
     const old = entryOf(before, c)?.value
@@ -195,7 +199,7 @@ async function assertKept(client: Client, kind: Kind, id: string, changes: Value
   if (gone.length) throw new CliError(`Umbraco saved ${kind} ${id}, but did not keep all of ${gone.join(', ')}. Look at it with "umb get ${id}".${kind === 'media' ? '' : ' Nothing is published.'}`, Exit.refused)
 }
 
-function applyValues(values: any[], changes: ValueChange[]) {
+export function applyValues(values: any[], changes: ValueChange[]) {
   for (const c of changes) {
     let entry = entryOf(values, c)
     if (!entry) values.push((entry = { culture: c.culture, segment: c.segment, alias: c.alias, value: null }))
@@ -308,7 +312,7 @@ export async function set(client: Client, catalog: Catalog, target: Target, args
   const done = await apply(
     client,
     {
-      title: `Update ${kind} "${name}" (${id})${options.publish ? `, then publish ${describeCultures(cultures)}` : ''}`,
+      title: `${options.title ?? `Update ${kind} "${name}" (${id})`}${options.publish ? `, then publish ${describeCultures(cultures)}` : ''}`,
       method: 'PUT',
       path: url(kind, id),
       options: { json: after },
@@ -320,7 +324,7 @@ export async function set(client: Client, catalog: Catalog, target: Target, args
   if (!done) return
   if (changes.length) await assertKept(client, kind, id, changes, after.values)
   if (options.publish) await publishNow(client, kind, id, cultures, 'It is saved as a draft.')
-  console.log(`${options.publish ? 'Saved and published' : 'Saved'} "${name}" (${id}).${options.publish || kind === 'media' ? '' : ` It is a draft until you run: umb publish ${id}`}`)
+  console.log(`${options.publish ? 'Saved and published' : 'Saved'} "${name}" (${id}).${options.publish || kind === 'media' ? '' : ` It is a draft until you run: umb publish ${id}`}${options.done ? `\n${options.done}` : ''}`)
 }
 
 const describeCultures = (cultures: (string | null)[]) => (cultures[0] === null ? 'it' : cultures.join(', '))
@@ -453,6 +457,47 @@ export async function trash(client: Client, catalog: Catalog, target: Target, op
   const restore = catalog.find(`PutRecycleBin${operationName[kind]}ByIdRestore`)
   const parent = restore && (await client.request('GET', `${managementApi}/recycle-bin/${kind}/${id}/original-parent`, { tolerate: [400, 403, 404] }))
   if (parent?.status === 200) console.log(`To put it back: umb call ${restore!.id} id=${id} --body '${JSON.stringify({ target: parent.data?.id ? { id: parent.data.id } : null })}'`)
+}
+
+/** The new parent for a move or a copy. */
+async function destination(client: Client, catalog: Catalog, kind: Kind, reference: string): Promise<{ id: string; item: any } | null> {
+  if (reference === 'root') return null
+  return kind === 'element' ? elementFolder(client, reference) : locate(client, catalog, reference, { kinds: [kind] })
+}
+
+const under = (parent: { id: string; item: any } | null) => (parent ? `under "${nameOf(parent.item)}" (${parent.id})` : 'to the root')
+
+export async function move(client: Client, catalog: Catalog, target: Target, to: string, options: ContentOptions) {
+  const { kind, id, item } = target
+  if (item.isTrashed) throw new CliError(`"${nameOf(item)}" is in the recycle bin. "umb api restore" shows how to put it back.`)
+  const parent = await destination(client, catalog, kind, to)
+  const live = kind === 'document' && item.variants.some((v: any) => /^Published/.test(v.state ?? ''))
+  const done = await apply(
+    client,
+    {
+      title: `Move ${kind} "${nameOf(item)}" (${id}) ${under(parent)}`,
+      method: 'PUT',
+      path: url(kind, `${id}/move`),
+      options: { json: { target: parent && { id: parent.id } } },
+      details: live ? ['It is live, so its address and those of the pages below change at once.'] : [],
+      fingerprint: [parent?.id ?? null, item.values, item.variants],
+    },
+    options,
+  )
+  if (done) console.log(`Moved "${nameOf(item)}" (${id}) ${under(parent)}.`)
+}
+
+export async function copy(client: Client, catalog: Catalog, target: Target, to: string, options: ContentOptions & { below?: boolean }) {
+  const { kind, id, item } = target
+  if (kind === 'media') throw new CliError('Umbraco cannot copy media. Use "umb upload" with the file.')
+  if (options.below && kind !== 'document') throw new CliError('--below is for pages. An element has nothing below it.')
+  const parent = await destination(client, catalog, kind, to)
+  const json = { target: parent && { id: parent.id }, ...(kind === 'document' ? { relateToOriginal: false, includeDescendants: options.below ?? false } : {}) }
+  const title = `Copy ${kind} "${nameOf(item)}" (${id})${options.below ? ' and everything below it' : ''} ${under(parent)}`
+  const done = await apply(client, { title, method: 'POST', path: url(kind, `${id}/copy`), options: { json }, fingerprint: [json, item.values, item.variants] }, options)
+  if (!done) return
+  const made = done.headers['umb-generated-resource']
+  console.log(`Copied "${nameOf(item)}" ${under(parent)}.${made ? ` The copy is a draft (${made}).` : ''}`)
 }
 
 export async function upload(client: Client, catalog: Catalog, file: string, args: string[], options: ContentOptions & { parent?: string; type?: string }) {

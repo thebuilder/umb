@@ -27,13 +27,21 @@ Only the values you name change. The first argument is an id, an address copied 
 
 `umb schema article.image` shows the format a property's value takes. A value that does not fit, or that picks something that does not exist, is refused. After saving, `umb` reads the item back and stops before publishing if Umbraco left a value out.
 
-## Inside a block
+## Blocks
 
-Address a block by its key, and leave the rest of the list alone:
+`umb block` works on a block list, a block grid, a single block and the blocks in rich text:
 
 ```sh
-umb set /blocks 'sections.contentData[key=<key>].values[alias=heading].value=Hello'
+umb block list /blocks sections
+umb block add /blocks sections heroBlock heading="Hello" --before 1
+umb block set /blocks sections 2 heading="New heading"
+umb block move /blocks sections 3 --after 1
+umb block remove /blocks sections 3
 ```
+
+A block goes by its number in the list, or by its key. A new block goes last unless you say where.
+
+In a grid, name the block and its area: `--in 1.left`. For a list inside a block, name the way to it: `sections.2.items`. Write a block's settings as `settings.alias=value`.
 
 ## Publish
 
@@ -49,6 +57,15 @@ umb trash /articles/first
 ```
 
 The plan for `trash` and `unpublish` names the items that refer to the page and the pages below it, which go too. After `trash`, `umb` prints the command that puts the page back.
+
+## Move and copy
+
+```sh
+umb move <id> /articles/
+umb copy /articles/first /articles/ --below
+```
+
+`--below` copies the pages below it too. The copy is a draft. Moving a live page changes its address at once.
 
 ## Types and templates
 

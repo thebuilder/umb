@@ -142,6 +142,7 @@ const identity = (item: any): string | undefined => {
   if (!item || typeof item !== 'object') return undefined
   const variant = `${item.culture ? `@${item.culture}` : ''}${item.segment ? `#${item.segment}` : ''}`
   if (item.alias) return `${item.alias}${variant}`
+  if (item.contentKey) return `${item.contentKey}${variant}`
   if (item.key ?? item.id) return String(item.key ?? item.id)
   return 'culture' in item && 'name' in item ? variant || 'invariant' : undefined
 }

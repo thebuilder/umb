@@ -13,8 +13,11 @@ Read
 Write
   set <id> alias=value   change an item
   create <type>          add an item
+  block <action> <id>    blocks on a page
   publish <id>           make the draft live
   unpublish <id>         take it offline
+  move <id> <parent>     put it somewhere else
+  copy <id> <parent>     copy it
   trash <id>             move to the recycle bin
   upload <file>          add a media item
   edit <resource> <id>   change a type or template
@@ -122,6 +125,33 @@ Prints the id of the new item. An element goes in a library folder.
 
 ${values}
 
+${writes}`,
+  block: `umb block list <id or path> <property>
+umb block add <id or path> <property> <type> alias=value ... [--before <block> | --after <block> | --in <block>.<area>]
+umb block set <id or path> <property> <block> alias=value ...
+umb block move <id or path> <property> <block> --before <block> | --after <block> | --in <block>.<area>
+umb block remove <id or path> <property> <block>
+
+Works on a block list, a block grid, a single block and the blocks in rich text. <block> is its number in the
+list, or its key. A new block goes last. Write settings as settings.alias=value.
+
+  umb block list /blocks sections
+  umb block add /blocks sections heroBlock heading="Hello" --before 1
+  umb block add /blocks grid heroBlock heading="Left side" --in 1.left
+  umb block add /blocks sections.2.items teaserBlock heading="A list inside block 2"
+
+${values}
+
+${writes}
+  --publish      publish the page afterwards
+${output}`,
+  move: `umb move <id or path> <new parent or root>
+
+Moves a page, a media item or a library element, with everything below it.
+${writes}`,
+  copy: `umb copy <id or path> <parent or root> [--below]
+
+Copies a page or a library element. The copy is a draft. --below copies the pages below it too.
 ${writes}`,
   publish: `umb publish <id or path> [--culture da-DK]
 

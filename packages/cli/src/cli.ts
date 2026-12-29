@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { parseAccess } from './access.ts'
 import { call, describeApi, edit } from './api.ts'
+import { block, blockUsage, isAction } from './blocks.ts'
 import { loadCatalog } from './catalog.ts'
 import { Client } from './client.ts'
 import { resolveSite, saveCredentials } from './config.ts'
@@ -51,6 +52,10 @@ const flags = {
   expand: { type: 'string' },
   fields: { type: 'string' },
   'start-item': { type: 'string' },
+  before: { type: 'string' },
+  after: { type: 'string' },
+  in: { type: 'string' },
+  below: { type: 'boolean' },
 } as const
 
 type Flag = keyof typeof flags
@@ -76,13 +81,16 @@ const accepted: Record<string, Flag[]> = {
   publish: [...write, 'culture'],
   unpublish: [...write, 'culture'],
   trash: [...write, 'culture'],
+  block: [...write, ...output, 'culture', 'publish', 'before', 'after', 'in'],
+  move: [...write],
+  copy: [...write, 'below'],
   upload: [...write, 'name', 'parent', 'type'],
   edit: [...write, 'add', 'unset'],
   delivery: [...output, 'media', 'preview', 'fetch', 'filter', 'sort', 'take', 'skip', 'expand', 'fields', 'culture', 'start-item'],
 }
 
 /** How many arguments a command reads. Without a number it takes any. */
-const most: Record<string, number> = { login: 1, logout: 0, access: 1, status: 0, skill: 0, browse: 0, tree: 1, get: 1, publish: 1, unpublish: 1, trash: 1, delivery: 1 }
+const most: Record<string, number> = { login: 1, logout: 0, access: 1, status: 0, skill: 0, browse: 0, tree: 1, get: 1, publish: 1, unpublish: 1, trash: 1, move: 2, copy: 2, delivery: 1 }
 
 function parse(argv: string[]) {
   let parsed
@@ -258,6 +266,16 @@ async function run(argv: string[]) {
       return content.unpublish(client, catalog, await locate(['document', 'element']), options)
     case 'trash':
       return content.trash(client, catalog, await locate(), options)
+    case 'block': {
+      const [action, reference, ...rest] = args
+      if (!isAction(action) || !reference) throw new CliError(`Usage:\n${blockUsage}`)
+      const target = await content.locate(client, catalog, reference, { culture: o.culture })
+      return block(client, catalog, action, target, rest, { ...options, json: o.json, pick: o.pick, all: o.all, place: { before: o.before, after: o.after, in: o.in } })
+    }
+    case 'move':
+      return content.move(client, catalog, await locate(), need(args[1], 'move <id or path> <new parent or root>'), options)
+    case 'copy':
+      return content.copy(client, catalog, await locate(), need(args[1], 'copy <id or path> <parent or root>'), { ...options, below: o.below })
     case 'upload':
       return content.upload(client, catalog, need(args[0], 'upload <file>'), args.slice(1), options)
   }

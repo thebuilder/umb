@@ -60,6 +60,13 @@ In a terminal the output has colours, columns and a pager. Elsewhere it is compa
 
 `umb help` lists the commands and `umb help set` explains one.
 
+For blocks there is `umb block`, which keeps the parts of a block value in step:
+
+```bash
+umb block list /blocks sections
+umb block add /blocks sections heroBlock heading="Hello" --before 1
+```
+
 ## Any operation
 
 `umb api` reads the API documents from your site, so it knows the operations of your version and of the

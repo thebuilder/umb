@@ -41,7 +41,7 @@ export function createSite(site: any, state: State) {
     if (!contentKinds.includes(kind)) return recorded
     const made = Object.values(state.entities).filter((e) => e.kind === kind && !recorded.some((n) => n.id === e.id))
     const all = [
-      ...recorded.map((n) => ({ ...n, variants: variants(kind, n.id) ?? n.variants })),
+      ...recorded.map((n) => ({ ...n, ...(state.entities[n.id]?.moved && { parent: state.entities[n.id].parent }), variants: variants(kind, n.id) ?? n.variants })),
       ...made.map((e) => ({ id: e.id, parent: e.parent, isFolder: false, isTrashed: false, noAccess: false, isProtected: false, documentType: e.documentType, mediaType: e.mediaType, flags: [], variants: variants(kind, e.id) })),
     ]
     const gone = (n: any): boolean => Boolean(state.entities[n.id]?.isTrashed) || (n.parent && all.some((p) => p.id === n.parent.id && gone(p)))
@@ -129,6 +129,10 @@ export function createSite(site: any, state: State) {
       if (next.variants.every((v: any) => v.state === 'Draft')) state.delivery[id] = null
       return ok()
     }
+    if (action === 'move') {
+      Object.assign(next, { parent: body.target, moved: true })
+      return ok()
+    }
     if (action === 'move-to-recycle-bin' || (method === 'DELETE' && !action)) {
       next.isTrashed = true
       return ok()
@@ -176,9 +180,16 @@ export function createSite(site: any, state: State) {
       }
       if (method === 'GET' && second && !third) {
         const found = entity(first, second)
-        return found ? ok({ ...found, kind: undefined, parent: undefined, live: undefined }) : problem(404, 'Not Found', `The requested ${first} could not be found`)
+        return found ? ok({ ...found, kind: undefined, parent: undefined, live: undefined, moved: undefined }) : problem(404, 'Not Found', `The requested ${first} could not be found`)
       }
       if (contentKinds.includes(first)) {
+        if (method === 'POST' && third === 'copy' && !body.includeDescendants) {
+          const from = entity(first, second)
+          if (!from) return problem(404, 'Not Found', `The requested ${first} could not be found`)
+          const id = crypto.randomUUID()
+          state.entities[id] = { ...structuredClone(from), id, kind: first, live: undefined, parent: body.target, variants: from.variants.map((v: any) => ({ ...v, state: 'Draft', publishDate: null })) }
+          return { status: 201, headers: { 'umb-generated-resource': id } }
+        }
         if (method === 'POST' && !second) {
           const type = body.documentType ?? body.mediaType
           state.entities[body.id] = { ...body, kind: first, isTrashed: false, flags: [], documentType: body.documentType && type, variants: body.variants.map((v: any) => ({ ...v, state: first === 'media' ? null : 'Draft', createDate: now(), updateDate: now(), publishDate: null })) }

@@ -19,6 +19,12 @@ test('the bundled umb asks before it changes the sample site', async () => {
   assert.match(await run(change, 'n\r'), /Do it\?[^]*Nothing is changed\./)
 })
 
+test('the bundled umb adds a block, and moves and copies a page', async () => {
+  assert.match(await run(['block', 'add', '/blocks', 'sections', 'heroBlock', 'heading=Hello', '--before', '1'], 'y\r'), /Add a heroBlock to sections, as block 1, of "Blocks"[^]*The new block is 1 /)
+  assert.match(await run(['move', '/blocks', '/articles/'], 'y\r'), /Moved "Blocks" .* under "Articles"/)
+  assert.match(await run(['copy', '/blocks', '/articles/'], 'y\r'), /The copy is a draft/)
+})
+
 test('the bundled umb reads the operations from the sample site', async () => {
   assert.match(await run(['api', 'redirect']), /GetRedirectManagement/)
 })
