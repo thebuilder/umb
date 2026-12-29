@@ -7,25 +7,24 @@ seo:
   image: /og/mcp.png
 ---
 
-Umbraco has its own [Developer MCP server](https://docs.umbraco.com/umbraco-in-ai/mcp/cms-developer-mcp). Like `umb`, it lets an agent work with a site through the Management API, signed in as an API user.
+Umbraco has its own [Developer MCP server](https://docs.umbraco.com/umbraco-in-ai/mcp/mcp-servers/cms-developer-mcp). Like `umb`, it lets an agent work with a site through the Management API. With `umb`, the agent runs commands in a shell. An MCP server gives it tools to call directly, and you add it in the agent's app.
 
-In short: use `umb` when your agent has a terminal, and the MCP server when it has none.
+In short: use `umb` when your agent can run commands and you want to see each change before it is made. Use the MCP server when your agent has no shell, or when you want Umbraco's own tool.
 
 ## When to use `umb`
 
-- **You don't want to manage tools.** The agent starts with `umb help` and looks up the rest when it needs it. The MCP server has 387 tools in version 19.0.1. How much they weigh on the context [depends on your agent](https://docs.umbraco.com/umbraco-in-ai/concepts/token-efficiency): Claude Code loads only those it needs, and for others you [choose the tools](https://docs.umbraco.com/umbraco-in-ai/mcp/custom-mcp-server/sdk/tool-filtering) when the server starts.
-- **You want to see a change first.** The [plan](/agents#how-a-change-is-made) for a content change shows the old and the new value, and it no longer fits if someone edits the page in between. The MCP server's `UMBRACO_DRY_RUN` is on or off for the whole server, and only returns what the agent sent.
-- **You want one tool for everyone.** The same commands work for agents, for scripts and CI, and for you, also with [`umb browse`](/browse). The MCP package can also run a single tool from a shell with `--call`, but it takes its input as JSON and runs at once, without showing the change first.
-- **You need the Delivery API or the APIs of [packages you installed](/any-operation).** The MCP server has no tools for them.
+- **You don't want to manage tools.** The agent starts with `umb help` and looks up the rest when it needs it. The MCP server has up to 387 tools in version 19.0.1, and you may want to [choose which ones to load](https://docs.umbraco.com/umbraco-in-ai/mcp/mcp-servers/cms-developer-mcp/configuration). How much context they take [depends on your agent](https://docs.umbraco.com/umbraco-in-ai/concepts/token-efficiency).
+- **You want to see a change first.** Every command that writes shows a [plan](/agents#how-a-change-is-made). For `umb set` it has the old and the new value, and `umb` refuses it if someone edits the page in between. The MCP server can validate a change, and `UMBRACO_DRY_RUN` returns what the agent sent, but neither shows what is on the site now.
+- **You want one tool for everyone.** The same commands work for agents, for scripts and CI, and for you. People also have [`umb browse`](/browse). The MCP package can run a single tool from a shell with `--call`, with its input as JSON.
+- **You need the Delivery API or the API of [any package you installed](/any-operation).** The Developer MCP server has no tools for them, but Umbraco has [servers of their own](https://docs.umbraco.com/umbraco-in-ai/mcp/mcp-servers) for Forms, Engage and Automate. Most live sites serve no API documents, and there `umb` needs the method and path of a package's operation.
 
 ## When to use the MCP server
 
-- **Your agent has no terminal**, as in a chat app such as Claude Desktop.
+- **Your agent has no shell, or you don't want to give it one.** A chat app such as ChatGPT or Claude.ai can use a [hosted server](https://docs.umbraco.com/umbraco-in-ai/mcp/connect-to-an-mcp-server/hosted-mcp-setup), where you sign in as yourself. An agent with a shell can do more than run `umb`.
 - **You want the official tool.** Umbraco makes it and releases it for each major version. `umb` is a community project.
-- **You don't want to give the agent a shell.** An agent with a shell can do more than run `umb`.
 - **You want typed tools.** Each operation describes its input, so the agent has no command line to get wrong. Each one is also marked as reading or changing, which lets the app ask you before a call.
-- **You want a server that can only read.** `UMBRACO_READONLY=true` leaves out every tool that changes something.
+- **You want the agent to have no tools that write.** `UMBRACO_READONLY=true` leaves them out. `umb` has a [`read` level](/access) that refuses such commands, but an agent with a shell can get around it.
 
 ## On a live site
 
-Umbraco says [not to connect the MCP server to a production site](https://docs.umbraco.com/umbraco-in-ai/mcp/cms-developer-mcp/best-practice). `umb` starts with [read-only access](/access) on every site that is not local, but be careful there too. With both, the API user's permissions in Umbraco are the real limit.
+Umbraco says [not to connect the Developer MCP server to a production site](https://docs.umbraco.com/umbraco-in-ai/mcp/mcp-servers/cms-developer-mcp). `umb` starts with [read-only access](/access) on every site that is not local, but be careful there too. With both, the permissions in Umbraco of the user they sign in as are the real limit.

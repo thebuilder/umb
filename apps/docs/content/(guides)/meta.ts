@@ -2,6 +2,6 @@ import { defineMeta } from "blume";
 
 export default defineMeta({
   title: "Guides",
-  pages: ["agents", "mcp", "changing-content", "any-operation", "browse", "sites"],
+  pages: ["agents", "changing-content", "any-operation", "browse", "sites", "mcp"],
   collapsed: false,
 });
