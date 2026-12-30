@@ -12,6 +12,8 @@ const base = (id: string, alias: string, more = {}) => ({ id, alias, name: alias
 const property = (id: string, alias: string, container: string) => ({ id, alias, name: alias, sortOrder: 4, container: { id: container }, dataType: { id: text }, variesByCulture: false, variesBySegment: false, validation: { mandatory: false }, appearance: { labelOnTop: false } })
 let types: any[]
 let version: string
+/** The property that Umbraco takes out when it saves a type. */
+let drops: string | undefined
 
 const site = fakeSite(({ method, path, query, body }) => {
   if (path === 'server/information') return [200, { version }]
@@ -25,7 +27,7 @@ const site = fakeSite(({ method, path, query, body }) => {
     return [201]
   }
   const type = types.find((t) => path === `document-type/${t.id}`)
-  if (type && method === 'PUT') Object.assign(type, body)
+  if (type && method === 'PUT') Object.assign(type, body, { properties: body.properties.filter((p: any) => p.alias !== drops) })
   return type ? [200, type] : undefined
 })
 const typeOf = (alias: string) => types.find((t) => t.alias === alias)
@@ -45,6 +47,7 @@ async function done(...args: string[]) {
 }
 
 beforeEach(() => {
+  drops = undefined
   version = '18.4.0'
   types = [
     base(article, 'article', {
@@ -96,6 +99,10 @@ test('what would make a broken type is refused before anything is sent', async (
     [['add', 'article', 'x=Textstring', '--group', 'Content', '--per-culture', 'x'], /does not vary by culture/],
     [['create', 'Article'], /There is a type "Article" already/],
     [['create', 'my-type'], /not an alias/],
+    [['create', '_mine'], /not an alias/],
+    [['add', 'seo', 'x=Textstring', '--tab', 'seo'], /has a group "SEO" already.*Use --group "SEO"/],
+    [['add', 'article', 'x=Textstring', '--group', 'Main'], /has a tab "Main" already/],
+    [['create', 'other', '--tab', 'Foo'], /no tab or group without properties/],
     [['allow', 'list', 'teaser'], /teaser is an element type/],
   ]
   for (const [args, message] of errors) assert.match((await site.umb('type', ...args, '--yes')).err, message)
@@ -105,6 +112,8 @@ test('what would make a broken type is refused before anything is sent', async (
 test('allow puts a type below another, once', async () => {
   await done('allow', 'list', 'article')
   assert.deepEqual(typeOf('list').allowedDocumentTypes, [{ documentType: { id: article }, sortOrder: 0 }])
+  await done('allow', 'seo', 'article', 'article')
+  assert.equal(typeOf('seo').allowedDocumentTypes.length, 1)
   assert.match(await done('allow', 'list', 'article'), /Nothing to change/)
 })
 
@@ -116,4 +125,16 @@ test('an element type can be allowed in the library', async () => {
 test('a site without a library says so', async () => {
   version = '17.8.1'
   assert.match((await site.umb('type', 'create', 'other', '--element', '--library', '--yes')).err, /This site has no library/)
+})
+
+test('--per-culture makes a property vary', async () => {
+  await done('create', 'news', 'title=Textstring', 'date=Textstring', '--group', 'Text', '--per-culture', 'title')
+  assert.deepEqual(typeOf('news').properties.map((p: any) => p.variesByCulture), [true, false])
+})
+
+test('a property that Umbraco took out is named', async () => {
+  drops = 'title'
+  const result = await site.umb('type', 'add', 'article', 'byline=Textstring', '--group', 'Content', '--yes')
+  assert.notEqual(result.code, 0)
+  assert.match(result.err, /took out "title"/)
 })

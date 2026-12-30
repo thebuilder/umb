@@ -106,6 +106,18 @@ function pick(h: Holder, reference: string): Row {
 /** Every entry of a layout, the ones in grid areas too. */
 const inLayout = (list: any[]): any[] => list.flatMap((n) => [n, ...(n.areas ?? []).flatMap((a: any) => inLayout(a.items ?? []))])
 
+/** What the layout uses: its places, and the content and settings they show. */
+const usedKeys = (h: Holder) => new Set<string>(inLayout(layoutOf(h)).flatMap((n) => [n.key, n.contentKey, n.settingsKey]).filter(Boolean))
+
+/** A key that nothing in the list has. A block that went to the library leaves its key behind as the key of its place. */
+function unused(h: Holder, ...parts: string[]): string {
+  const taken = usedKeys(h)
+  for (const d of [...h.value.contentData, ...h.value.settingsData]) taken.add(d.key)
+  let key = keyFor(...parts)
+  while (taken.has(key)) key = keyFor(key)
+  return key
+}
+
 async function holder(client: Client, catalog: Catalog, path: string, property: any, value: any, varies: boolean, culture: string | null): Promise<Holder> {
   const dataType = await client.get(`data-type/${property.dataType.id}`)
   const editor: string = dataType.editorAlias
@@ -138,7 +150,8 @@ async function open(client: Client, catalog: Catalog, target: Target, reference:
     const row = pick(h, rest[i]!)
     if (row.item) throw new CliError(elsewhere(h, row), undefined, { next: [`umb block list ${row.item.id} ${rest.slice(i + 1).join('.')}`] })
     const inner = await loadType(client, 'element', row.data.contentTypeKey)
-    const [c] = readChanges([`${rest[i + 1]}:=null`], own(h, inner.type, inner.properties), inner.type, culture)
+    sayLanguage(h, inner.type, inner.properties, row.data)
+    const [c] = readChanges([`${rest[i + 1]}:=null`], own(h, inner.type, inner.properties), inner.type, languageIn(h, culture))
     let entry = row.data.values.find((v: any) => v.alias === c!.alias && (v.culture ?? null) === c!.culture)
     if (!entry) row.data.values.push((entry = { alias: c!.alias, culture: c!.culture, segment: null, value: null }))
     entry.value ??= {}
@@ -152,15 +165,26 @@ const elsewhere = (h: Holder, row: Row) =>
     ? `Block ${row.number} of ${h.path} shows library item ${row.item!.id}, which is gone or which this API user may not read.`
     : `Block ${row.number} of ${h.path} shows "${row.item!.name}" from the library. Its content is not on this page: change it for every page that shows it with "umb set ${row.item!.id}", or take a copy to change here with "umb block unshare".`
 
-/** In a list that belongs to one language already, the blocks in it have no languages of their own. */
-const own = (h: Holder, type: ContentType, properties: any[]) => (h.shared && type.variesByCulture ? properties : properties.map((p) => ({ ...p, variesByCulture: false })))
+/** In a list without languages the blocks in it have none either. */
+const own = (h: Holder, type: ContentType, properties: any[]) => ((h.shared || h.culture) && type.variesByCulture ? properties : properties.map((p) => ({ ...p, variesByCulture: false })))
+
+/** The language of what a block holds: the one asked for, or the one its list belongs to. */
+const languageIn = (h: Holder, asked: string | undefined) => (h.shared ? asked : (h.culture ?? undefined))
+
+/** Umbraco shows a block without a language only in the default one, so a block in the list of a language says which. */
+function sayLanguage(h: Holder, type: ContentType, properties: any[], data: any) {
+  if (h.shared || !h.culture || !type.variesByCulture) return
+  for (const v of data.values) if (!v.culture && properties.find((p) => p.alias === v.alias)?.variesByCulture) v.culture = h.culture
+  for (const e of h.value.expose) if (e.contentKey === data.key) e.culture ??= h.culture
+}
 
 /** Puts `alias=value` into a block's content or settings, with the same checks as `umb set`. */
 async function fill(client: Client, catalog: Catalog, h: Holder, data: any, args: string[], culture: string | undefined) {
   if (!args.length) return
   const { type, properties } = await loadType(client, 'element', data.contentTypeKey)
+  sayLanguage(h, type, properties, data)
   const before = structuredClone(data.values)
-  const changes = readChanges(args, own(h, type, properties), type, culture)
+  const changes = readChanges(args, own(h, type, properties), type, languageIn(h, culture))
   const schemas = await valueSchemas(client, catalog, changes.map((c) => c.property.dataType.id))
   await readShortForms(client, schemas, changes, data.values)
   applyValues(data.values, changes)
@@ -177,7 +201,7 @@ async function fillAll(client: Client, catalog: Catalog, h: Holder, node: any, d
   if (!typeId) throw new CliError(`A ${aliasOf(h, data.contentTypeKey)} in ${h.path} has no settings.`)
   let entry = h.value.settingsData.find((d) => d.key === node.settingsKey)
   if (!entry) {
-    entry = { contentTypeKey: typeId, key: keyFor('settings', node.contentKey), values: [] }
+    entry = { contentTypeKey: typeId, key: unused(h, 'settings', keyOf(node)), values: [] }
     h.value.settingsData.push(entry)
     node.settingsKey = entry.key
   }
@@ -300,18 +324,19 @@ export async function block(client: Client, catalog: Catalog, action: Action, ta
   }
 
   const addItem = async (item: LibraryItem) => {
+    if (item.trashed) throw new CliError(`"${item.name}" is in the recycle bin.`)
     const config = configOf(h, item.typeId)
     if (!config) throw new CliError(`${h.path} does not take "${item.name}", because it is a ${(await loadType(client, 'element', item.typeId)).type.alias}. It takes: ${h.config.map((c) => aliasOf(h, c.contentElementTypeKey)).join(', ') || 'no blocks'}.`)
     if (values.some((v) => !v.startsWith('settings.'))) throw new CliError(`"${item.name}" is from the library, so its content is not on this page. Only settings.alias=value goes with it. Change its content with "umb set ${item.id}".`)
     await supportsLibrary(client)
     assertRoom()
-    const key = keyFor(target.id, h.path, item.id, ...inLayout(layoutOf(h)).map(keyOf))
+    const key = unused(h, target.id, h.path, item.id, ...inLayout(layoutOf(h)).map(keyOf))
     const node: any = { key, contentKey: item.id, settingsKey: null, isExternalContent: true }
     h.items.set(item.id, item)
     insert(h, node, item.typeId, options.place, newTag(node, config.displayInline))
     await fillAll(client, catalog, h, node, { contentTypeKey: item.typeId, values: [] }, values, options.culture)
     const number = numberOf(h, node)
-    return save(`Add "${item.name}" from the library to ${h.path}, as block ${number}, of`, `The new block is ${number} (${key}).`, { notes: item.state === 'Published' ? [] : [`"${item.name}" is not published${item.state === 'PublishedPendingChanges' ? ' in its latest version' : ', so visitors do not see it until you run: umb publish ' + item.id}.`] })
+    return save(`Add "${item.name}" from the library to ${h.path}, as block ${number}, of`, `The new block is ${number} (${key}).`, { warnings: item.state === 'Published' ? [] : [/^Published/.test(item.state!) ? `"${item.name}" has changes or languages that are not published. Visitors see what is live of it.` : `"${item.name}" is not published, so visitors do not see it until you run: umb publish ${item.id}`] })
   }
   const assertRoom = () => {
     if (h.editor === 'Umbraco.SingleBlock' && rows(h).length) throw new CliError(`${h.path} holds one block and has one. Remove that first, or change it with "umb block set".`)
@@ -321,14 +346,18 @@ export async function block(client: Client, catalog: Catalog, action: Action, ta
     const config = h.config.find((c) => c.contentElementTypeKey === which || aliasOf(h, c.contentElementTypeKey).toLowerCase() === which!.toLowerCase())
     const item = config ? undefined : await loadItem(client, which!)
     if (item) return addItem(item)
+    if (!config && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(which!)) {
+      await supportsLibrary(client)
+      throw new CliError(`There is no library item ${which}, or this API user may not read it. "umb tree --kind element" shows the library.`)
+    }
     if (!config) throw new CliError(`${h.path} does not take "${which}". It takes: ${h.config.map((c) => aliasOf(h, c.contentElementTypeKey)).join(', ') || 'no blocks'}.`)
     assertRoom()
     const typeId: string = config.contentElementTypeKey
     // From what is there now, so a plan keeps its id and the same command run twice adds two blocks.
-    const key = keyFor(target.id, h.path, typeId, ...values, ...h.value.contentData.map((d) => d.key))
+    const key = unused(h, target.id, h.path, typeId, ...values, ...h.value.contentData.map((d) => d.key))
     const node: any = { contentKey: key, settingsKey: null }
     const data = { contentTypeKey: typeId, key, values: [] }
-    const cultures: (string | null)[] = !h.shared || !h.types.get(typeId)?.variesByCulture ? [null] : options.culture ? [options.culture] : [...new Set<string>(target.item.variants.map((v: any) => v.culture).filter(Boolean))]
+    const cultures: (string | null)[] = !h.types.get(typeId)?.variesByCulture ? [null] : !h.shared ? [h.culture] : options.culture ? [options.culture] : [...new Set<string>(target.item.variants.map((v: any) => v.culture).filter(Boolean))]
     insert(h, node, typeId, options.place, newTag(node, config.displayInline))
     h.value.contentData.push(data)
     h.value.expose.push(...cultures.map((culture) => ({ contentKey: key, culture, segment: null })))
@@ -350,21 +379,26 @@ export async function block(client: Client, catalog: Catalog, action: Action, ta
     if (row.item) throw new CliError(`Block ${row.number} shows "${row.item.name ?? row.item.id}" from the library already.`)
     const type = h.types.get(row.data.contentTypeKey)!
     const exposed: (string | null)[] = h.value.expose.filter((e) => e.contentKey === row.node.contentKey).map((e) => e.culture ?? null)
-    const item = await newItem(client, catalog, { type, data: row.data, exposed, culture: h.shared ? undefined : h.culture, name: options.name, parent: options.parent, asked: options.culture, key: keyFor(target.id, h.path, 'library', row.node.contentKey) })
+    const item = await newItem(client, catalog, { type, data: row.data, exposed, culture: h.shared ? undefined : h.culture, name: options.name, parent: options.parent, asked: options.culture, page: target, publish: options.publish, key: keyFor(target.id, h.path, 'library', row.node.contentKey) })
     const old: string = row.node.contentKey
     pointAt(h, row.node, item.id, true)
     dropContent(h, old)
-    return save(`Move ${what} in ${h.path} to the library as "${options.name}", and show it from there on`, `The library item is ${item.id}. Change it for every page with: umb set ${item.id}\nShow it on another page with: umb block add <page> <property> ${item.id}`, { prepare: item.create, undo: item.undo, notes: item.notes, library: item.id })
+    return save(`Move ${what} in ${h.path} to the library as "${options.name}", and show it from there on`, `The library item is ${item.id}. Change it for every page with: umb set ${item.id}\nShow it on another page with: umb block add <page> <property> ${item.id}`, { prepare: item.create, undo: item.undo, notes: item.notes, warnings: item.warnings, library: item.id })
   }
   if (action === 'unshare') {
     if (!row.item) throw new CliError(`Block ${row.number} has its content on this page already.`)
     if (row.item.missing) throw new CliError(elsewhere(h, row))
-    const key = keyFor(target.id, h.path, row.item.id, ...h.value.contentData.map((d) => d.key))
+    const key = unused(h, target.id, h.path, row.item.id, ...h.value.contentData.map((d) => d.key))
     const copy = elementCultures(row.item, h.types.get(row.item.typeId)!, h.shared, h.culture, target.item)
     h.value.contentData.push({ contentTypeKey: row.item.typeId, key, values: structuredClone(copy.values) })
     h.value.expose.push(...copy.cultures.map((culture) => ({ contentKey: key, culture, segment: null })))
     pointAt(h, row.node, key, false)
-    return save(`Copy ${what} into ${h.path} of`, `Block ${row.number} has its own content now (${key}). "${row.item.name}" stays in the library.`, { notes: row.item.state === 'PublishedPendingChanges' ? [`The copy has the draft of "${row.item.name}", which has changes that are not live yet.`] : [] })
+    return save(`Copy ${what} into ${h.path} of`, `Block ${row.number} has its own content now (${key}). "${row.item.name}" stays in the library.`, {
+      warnings: [
+        ...(row.item.state === 'Published' ? [] : [`The copy has the draft of "${row.item.name}", and not all of that is live. Visitors see the copy once this page is published.`]),
+        ...(copy.from ? [`"${row.item.name}" has no ${h.culture}, so the copy has its text in ${copy.from}.`] : []),
+      ],
+    })
   }
 
   const markup = (h.rich && tagOf(h.rich.markup, row.node)?.text) ?? ''
@@ -385,7 +419,8 @@ export async function block(client: Client, catalog: Catalog, action: Action, ta
   }
 
   row.list.splice(row.list.indexOf(row.node), 1)
-  const keys = new Set(inside.flatMap((n) => [n.contentKey, n.settingsKey]).filter(Boolean))
+  const left = usedKeys(h)
+  const keys = new Set(inside.flatMap((n) => [n.contentKey, n.settingsKey]).filter((k) => k && !left.has(k)))
   h.value.contentData = h.value.contentData.filter((d) => !keys.has(d.key))
   h.value.settingsData = h.value.settingsData.filter((d) => !keys.has(d.key))
   h.value.expose = h.value.expose.filter((e) => !keys.has(e.contentKey))

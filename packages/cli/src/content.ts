@@ -37,6 +37,8 @@ export interface ContentOptions extends WriteOptions {
   done?: string
   /** Lines about the change that its difference does not show. */
   notes?: string[]
+  /** The same, for what somebody should know even when nobody looks at a plan. */
+  warnings?: string[]
   /** What must exist before the item can be saved, and how to take that back when saving fails. */
   prepare?: () => Promise<unknown>
   undo?: () => Promise<unknown>
@@ -368,8 +370,9 @@ export async function set(client: Client, catalog: Catalog, target: Target, args
   const earlier = pending ? await unpublished(client, kind, target, cultures) : undefined
   const along = earlier?.length ? ['', 'Publishing also takes these earlier draft changes live:', ...earlier] : []
   const notes = options.yes ? [] : await validationNotes(client, catalog, kind, after, touched, id)
-  if (options.yes) for (const line of [...warnings, ...(along.length ? along.slice(1) : [])]) client.note(clean(line))
+  if (options.yes) for (const line of [...(options.warnings ?? []), ...warnings, ...(along.length ? along.slice(1) : [])]) client.note(clean(line))
   const name = nameOf(item)
+  const said = [...(options.notes ?? []), ...(options.warnings ?? [])]
   const done = await apply(
     client,
     {
@@ -379,9 +382,9 @@ export async function set(client: Client, catalog: Catalog, target: Target, args
       options: { json: after },
       prepare: options.prepare,
       undo: options.undo,
-      details: [...(options.notes?.length ? [...options.notes, ''] : []), ...details, ...(warnings.length ? ['', ...warnings] : []), ...along, ...notes],
+      details: [...(said.length ? [...said, ''] : []), ...details, ...(warnings.length ? ['', ...warnings] : []), ...along, ...notes],
       // The old values count too, so a plan does not overwrite what somebody else wrote after it was made.
-      fingerprint: [before, after, cultures, along, options.notes ?? []],
+      fingerprint: [before, after, cultures, along, said],
     },
     options,
   )

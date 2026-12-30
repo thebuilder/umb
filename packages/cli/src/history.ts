@@ -2,6 +2,7 @@ import type { Catalog } from './catalog.ts'
 import { type Client, managementApi } from './client.ts'
 import { assertPublishable, type ContentOptions, cultureOf, culturesToPublish, describeCultures, type Kind, label, nameOf, publishNow, type Target } from './content.ts'
 import { CliError, Exit } from './errors.ts'
+import { readItems } from './library.ts'
 import { type OutputOptions, print } from './output.ts'
 import { apply, say } from './plan.ts'
 import { each } from './schema.ts'
@@ -38,14 +39,15 @@ function assertVersions(catalog: Catalog, kind: Kind) {
 
 async function versions(client: Client, { kind, id, item }: Target, culture: Culture, take: number): Promise<{ total: number; list: Version[] }> {
   const state = item.variants.find((v: any) => (v.culture ?? null) === culture)?.state
-  const page = await client.get(`${kind}-version`, { [`${kind}Id`]: id, culture: culture ?? undefined, take: take + 1 })
+  const page = await client.get(`${kind}-version`, { [`${kind}Id`]: id, culture: culture ?? undefined, take: take + 2 })
   // After publishing, the draft is a version with the same content as the live one.
   const same = state === 'Published' && page.items.some((v: any) => v.isCurrentPublishedVersion)
   const shown = page.items.filter((v: any) => !(same && v.isCurrentDraftVersion && !v.isCurrentPublishedVersion))
   const users = await namesOf(client, shown.map((v: any) => v.user.id))
   return {
     total: page.total - (same && shown.length < page.items.length ? 1 : 0),
-    list: shown.map((v: any, i: number) => ({ version: i + 1, id: v.id, date: v.versionDate, user: users.get(v.user.id) ?? v.user.id, live: v.isCurrentPublishedVersion, draft: v.isCurrentDraftVersion })),
+    // One more than asked for, to compare the last one with. The hidden draft took a place too.
+    list: shown.slice(0, take + 1).map((v: any, i: number) => ({ version: i + 1, id: v.id, date: v.versionDate, user: users.get(v.user.id) ?? v.user.id, live: v.isCurrentPublishedVersion, draft: v.isCurrentDraftVersion })),
   }
 }
 
@@ -68,6 +70,13 @@ function content(item: any, culture: Culture) {
 }
 
 type Content = ReturnType<typeof content>
+
+/** The ids of the library items that blocks in a value show. */
+function libraryIn(value: any): string[] {
+  if (Array.isArray(value)) return value.flatMap(libraryIn)
+  if (!value || typeof value !== 'object') return []
+  return [...(value.isExternalContent ? [value.contentKey] : []), ...Object.values(value).flatMap(libraryIn)]
+}
 
 function changed(before: Content, after: Content): string[] {
   const entries = [...before.values, ...after.values]
@@ -140,9 +149,13 @@ export async function rollback(client: Client, catalog: Catalog, target: Target,
   const now = content(item, culture)
   const details = diff(now, wanted)
   if (!details.length) {
-    say(options, `Nothing to change: the draft has the content of version ${found.version} already.`, { applied: false, id })
+    const live = item.variants.find((v: any) => (v.culture ?? null) === culture)?.state === 'Published'
+    say(options, `Nothing to change: the draft has the content of version ${found.version} already.${options.publish && !live ? ` It is not live. To publish it: umb publish ${id}${culture ? ` --culture ${culture}` : ''}` : ''}`, { applied: false, id })
     return
   }
+  const items = [...(await readItems(client, libraryIn(wanted.values))).entries()].filter(([, i]) => !i || i.trashed)
+  const missing = items.map(([key, i]) => `It shows ${i ? `"${i.name}" from the library, which is in the recycle bin` : `library item ${key}, which is gone or which this API user may not read`}. Visitors do not see that block.`)
+  if (options.yes) for (const line of missing) client.note(line)
   const shared = culture ? changed(now, wanted).filter((name) => name !== 'name' && !name.includes('@')) : []
   const cultures = options.publish ? culturesToPublish(item, culture ?? undefined) : []
   if (options.publish) client.assertAccess('PUT', `${managementApi}/${kind}/${id}/publish`)
@@ -154,8 +167,8 @@ export async function rollback(client: Client, catalog: Catalog, target: Target,
       method: 'POST',
       path: `${pathOf(kind)}/${found.id}/rollback`,
       options: { query: { culture: culture ?? undefined } },
-      details: [...details, ...(shared.length ? ['', `All languages share ${shared.join(', ')}, so this changes there too.`] : [])],
-      fingerprint: [found.id, now, wanted, cultures],
+      details: [...details, ...(shared.length ? ['', `All languages share ${shared.join(', ')}, so this changes there too.`] : []), ...(missing.length ? ['', ...missing] : [])],
+      fingerprint: [found.id, now, wanted, cultures, missing],
     },
     options,
   )

@@ -220,6 +220,8 @@ export async function saveResource(client: Client, { resource, path, id, name, b
   const added = Object.keys(after).filter((k) => Array.isArray(after[k]) && after[k].length > (before[k]?.length ?? 0))
   if (added.length) {
     const stored = (await client.request('GET', path)).data
+    const lost = Object.keys(after).flatMap((k) => (Array.isArray(after[k]) ? (before[k] ?? []).filter((i: any) => i?.id && after[k].some((a: any) => a.id === i.id) && !stored[k]?.some((s: any) => s.id === i.id)) : []))
+    if (lost.length) throw new CliError(`Umbraco saved ${resource} "${name}" (${id}), but took out ${lost.map((i: any) => `"${i.alias ?? i.name ?? i.id}"`).join(', ')}, which this change was to keep. Content in it can be gone.`, Exit.refused)
     const gone = added.filter((k) => (stored[k]?.length ?? 0) < after[k].length)
     if (gone.length) throw new CliError(`Umbraco saved ${resource} "${name}" (${id}), but did not keep what was added to ${gone.join(', ')}.${gone.includes('containers') ? ' It leaves out a group or tab without properties, so add one with its properties.' : ''}`, Exit.refused)
   }

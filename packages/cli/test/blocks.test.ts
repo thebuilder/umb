@@ -47,6 +47,10 @@ let version = '18.4.0'
 let library: Record<string, any> = {}
 /** Umbraco's answer to a save of the page. */
 let saves = 200
+/** Whether the page is saved, and the answer never arrives. */
+let lost = false
+/** Umbraco's answer to publishing a library item. */
+let publishes = 200
 /** What Umbraco says is wrong with a new library item. */
 let problem = ''
 let requests: { method: string; path: string; body: string }[] = []
@@ -64,7 +68,7 @@ function answer(method: string, url: URL, body: string): [number, unknown?, Reco
   if (path === `document/${page}` && method === 'PUT') {
     if (saves !== 200) return [saves, { title: 'No' }]
     draft = { ...draft, values: JSON.parse(body).values }
-    return [200]
+    return [lost ? 0 : 200]
   }
   if (path === 'document-type/batch') return [200, { items: ids.map((i) => types[i]) }]
   if (path === 'data-type/schemas/batch') return [200, { items: [] }]
@@ -76,6 +80,7 @@ function answer(method: string, url: URL, body: string): [number, unknown?, Reco
     return [201]
   }
   if (kind === 'element' && method === 'GET') return library[key!] ? [200, library[key!]] : [404]
+  if (kind === 'element' && path.endsWith('/publish') && publishes !== 200) return [publishes, { title: 'Not allowed' }]
   if (kind === 'element' && path.endsWith('/publish')) for (const v of library[key!].variants) v.state = 'Published'
   if (path === 'item/language/default') return [200, { isoCode: 'en-US' }]
   if (kind === 'document-type' && types[key!]) return [200, { ...types[key!], variesByCulture: languages && key !== look }]
@@ -92,6 +97,7 @@ before(async () => {
     const url = new URL(request.url!, 'http://site')
     requests.push({ method: request.method!, path: url.pathname.replace('/umbraco/management/api/v1/', ''), body })
     const [status, data, headers] = answer(request.method!, url, body)
+    if (!status) return void response.destroy()
     response.writeHead(status, { 'content-type': 'application/json', ...headers }).end(data === undefined ? '' : JSON.stringify(data))
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -103,9 +109,12 @@ beforeEach(() => {
   languages = false
   version = '18.4.0'
   saves = 200
+  lost = false
+  publishes = 200
   problem = ''
   library = { [promo]: { id: promo, documentType: { id: teaser }, values: [{ alias: 'heading', culture: null, segment: null, value: 'Promo' }], variants: [{ name: 'Summer', culture: null, segment: null, state: 'Published' }] } }
   delete types[teaser]!.allowedInLibrary
+  types.page.properties[0].variesByCulture = false
   for (const type of [types[teaser]!, types.page]) type.variesByCulture = false
   draft = { id: page, isTrashed: false, template: null, documentType: { id: 'page' }, values: Object.entries(start()).map(([alias, value]) => ({ alias, culture: null, segment: null, value })), variants: [{ name: 'Page', culture: null, segment: null, state: 'Draft' }] }
   home = mkdtempSync(join(tmpdir(), 'umb-test-'))
@@ -356,8 +365,7 @@ test('a list for one language gives the library item that language', async () =>
   assert.deepEqual([made.variants.map((v: any) => v.culture), made.values.map((v: any) => [v.culture, v.value])], [['da-DK'], [['da-DK', 'First']]])
   await saved('block', 'unshare', page, 'list', '1', '--culture', 'da-DK')
   const copy = value('list').contentData.at(-1)
-  assert.deepEqual([copy.values.map((v: any) => [v.culture, v.value]), value('list').expose.at(-1).culture], [[[null, 'First']], null])
-  types.page.properties[0].variesByCulture = false
+  assert.deepEqual([copy.values.map((v: any) => [v.culture, v.value]), value('list').expose.at(-1).culture], [[['da-DK', 'First']], 'da-DK'])
 })
 
 test('before Umbraco 19 a block cannot use the library', async () => {
@@ -365,4 +373,113 @@ test('before Umbraco 19 a block cannot use the library', async () => {
   assert.match((await umb('block', 'share', page, 'list', '1', '--name', 'Hero', '--yes')).err, /from Umbraco 19 on, and this site runs 18\.4\.0/)
   assert.match((await umb('block', 'add', page, 'list', promo, '--yes')).err, /from Umbraco 19 on/)
   assert.equal(sent(), 0)
+})
+
+test('visitors keep a block that the library cannot publish', async () => {
+  version = '19.0.0'
+  types[teaser]!.allowedInLibrary = true
+  const share = ['block', 'share', page, 'list', '1', '--name', 'Hero', '--publish', '--yes']
+  problem = 'The image is missing'
+  assert.match((await umb(...share)).err, /Visitors would lose this block.*The image is missing/s)
+  assert.deepEqual(libraryIds(), [])
+  problem = ''
+  publishes = 403
+  const refused = await umb(...share)
+  assert.notEqual(refused.code, 0)
+  assert.match(refused.err, /The page is not changed/)
+  assert.deepEqual(listed(), ['First', 'Second'])
+  assert.equal(requests.some((r) => r.method === 'PUT' && r.path.startsWith('document/')), false)
+  assert.ok(requests.some((r) => r.path.endsWith('/move-to-recycle-bin')))
+})
+
+test('with --yes it still says that visitors do not see the block', async () => {
+  version = '19.0.0'
+  types[teaser]!.allowedInLibrary = true
+  problem = 'The image is missing'
+  assert.match((await umb('block', 'share', page, 'list', '1', '--name', 'Hero', '--yes')).err, /The image is missing.*Visitors do not see it until/s)
+})
+
+test('the library item stays when the page was saved and only the answer got lost', async () => {
+  version = '19.0.0'
+  types[teaser]!.allowedInLibrary = true
+  lost = true
+  const result = await umb('block', 'share', page, 'list', '1', '--name', 'Hero', '--yes')
+  assert.notEqual(result.code, 0)
+  assert.match(result.err, /The page is saved and shows the new library item "Hero"/)
+  assert.equal(requests.some((r) => r.path.endsWith('/move-to-recycle-bin')), false)
+})
+
+test('the same block again after one went to the library gets a key of its own', async () => {
+  version = '19.0.0'
+  types[teaser]!.allowedInLibrary = true
+  const blocks = () => value('body').blocks
+  await saved('block', 'add', page, 'body', 'teaser', 'heading=Twice')
+  await saved('block', 'share', page, 'body', '2', '--name', 'Hero')
+  await saved('block', 'add', page, 'body', 'teaser', 'heading=Twice')
+  const layout = blocks().layout['Umbraco.RichText']
+  const keys = layout.map((n: any) => n.key ?? n.contentKey)
+  assert.equal(new Set([...keys, ...layout.map((n: any) => n.contentKey)]).size, 4)
+  await saved('block', 'remove', page, 'body', '2')
+  assert.equal(blocks().contentData.at(-1).values[0].value, 'Twice')
+  assert.match(value('body').markup, new RegExp(keys[2]))
+})
+
+test('one library item in two places has settings for each', async () => {
+  version = '19.0.0'
+  showPromo()
+  await saved('block', 'add', page, 'list', promo)
+  await saved('block', 'set', page, 'list', '1', 'settings.colour=red')
+  await saved('block', 'set', page, 'list', '4', 'settings.colour=blue')
+  const { layout, settingsData } = value('list')
+  const colour = (n: any) => settingsData.find((d: any) => d.key === n.settingsKey).values[0].value
+  assert.deepEqual([colour(layout['Umbraco.BlockList'][0]), colour(layout['Umbraco.BlockList'][3])], ['red', 'blue'])
+  await saved('block', 'remove', page, 'list', '4')
+  assert.equal(value('list').settingsData.length, 1)
+})
+
+test('a library item in the recycle bin, or one that is not there, cannot be added', async () => {
+  version = '19.0.0'
+  library[promo].isTrashed = true
+  assert.match((await umb('block', 'add', page, 'list', promo, '--yes')).err, /"Summer" is in the recycle bin/)
+  assert.match((await umb('block', 'add', page, 'list', id(77), '--yes')).err, new RegExp(`no library item ${id(77)}`))
+  assert.equal(sent(), 0)
+})
+
+test('a new block in a list for one language is shown in that language', async () => {
+  languages = true
+  types[teaser]!.variesByCulture = true
+  types.page.properties[0].variesByCulture = true
+  draft.variants = ['en-US', 'da-DK'].map((culture) => ({ name: culture, culture, segment: null, state: 'Draft' }))
+  draft.values[0].culture = 'da-DK'
+  await saved('block', 'add', page, 'list', 'teaser', 'heading=Ny', '--culture', 'da-DK')
+  const { contentData, expose } = value('list')
+  assert.deepEqual([contentData.at(-1).values[0].culture, expose.at(-1).culture], ['da-DK', 'da-DK'])
+  // A block that did not say its language gets it with the first change.
+  await saved('block', 'set', page, 'list', '1', 'heading=Først', '--culture', 'da-DK')
+  assert.deepEqual(value('list').contentData[0].values.map((v: any) => [v.culture, v.value]), [['da-DK', 'Først']])
+  assert.deepEqual(value('list').expose.map((e: any) => e.culture), ['da-DK', null, 'da-DK'])
+})
+
+test('settings that another block uses too stay when one of them is removed', async () => {
+  const list = value('list')
+  list.settingsData.push({ key: id(50), contentTypeKey: look, values: [] })
+  for (const n of list.layout['Umbraco.BlockList']) n.settingsKey = id(50)
+  await saved('block', 'remove', page, 'list', '1')
+  assert.equal(value('list').settingsData.length, 1)
+  await saved('block', 'remove', page, 'list', '1')
+  assert.equal(value('list').settingsData.length, 0)
+})
+
+test('a copy of an item that is not live, or lacks the language, says so', async () => {
+  version = '19.0.0'
+  languages = true
+  types[teaser]!.variesByCulture = true
+  types.page.properties[0].variesByCulture = true
+  draft.variants = ['en-US', 'da-DK'].map((culture) => ({ name: culture, culture, segment: null, state: 'Draft' }))
+  draft.values[0].culture = 'da-DK'
+  library[promo].variants = [{ name: 'Summer', culture: 'en-US', segment: null, state: 'Draft' }]
+  library[promo].values[0].culture = 'en-US'
+  showPromo()
+  const { out } = await umb('block', 'unshare', page, 'list', '1', '--culture', 'da-DK')
+  assert.match(out, /has the draft of "Summer".*has no da-DK, so the copy has its text in en-US/s)
 })

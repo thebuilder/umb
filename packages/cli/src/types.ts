@@ -42,7 +42,7 @@ const wordsOf = (alias: string) => {
 }
 
 function assertAlias(alias: string) {
-  if (!/^[a-z_]\w*$/i.test(alias)) throw new CliError(`"${alias}" is not an alias. Use letters, digits and _, such as heroImage.`)
+  if (!/^[a-z]\w*$/i.test(alias)) throw new CliError(`"${alias}" is not an alias. Start with a letter, and use letters, digits and _, such as heroImage.`)
 }
 
 /** Data types by the name an editor knows them by. */
@@ -62,6 +62,9 @@ async function dataTypes(client: Client, references: string[]): Promise<any[]> {
 function containerIn(type: any, options: TypeOptions): string {
   const containers: any[] = type.containers
   const make = (kind: 'Tab' | 'Group', name: string, parent: string | null) => {
+    // Umbraco tells the ones at the top apart by name alone. It would drop the old one, with its properties and their content.
+    const other = parent === null && containers.find((c) => !c.parent && same(c.name, name))
+    if (other) throw new CliError(`${type.alias} has a ${other.type.toLowerCase()} "${other.name}" already, and Umbraco cannot keep a ${kind.toLowerCase()} with the same name. Use --${other.type.toLowerCase()} "${other.name}", or another name.`)
     const id = keyFor(type.id, kind, name, parent ?? '')
     containers.push({ id, parent: parent && { id: parent }, name, type: kind, sortOrder: last(containers.filter((c) => (c.parent?.id ?? null) === parent)) })
     return id
@@ -107,7 +110,10 @@ async function addProperties(client: Client, type: any, args: string[], inherite
     if (taken.some((p) => same(p.alias, alias))) throw new CliError(`${type.alias} has a property "${alias}" already.`)
     if (asked.findIndex((p) => same(p.alias, alias)) !== i) throw new CliError(`"${alias}" is there twice.`)
   }
-  if (!asked.length) return
+  if (!asked.length) {
+    if (options.tab ?? options.group) throw new CliError('Umbraco keeps no tab or group without properties. Add one, such as heading=Textstring.')
+    return
+  }
   const found = await dataTypes(client, asked.map((p) => p.dataType))
   const container = containerIn(type, options)
   for (const [i, { alias }] of asked.entries()) {
@@ -216,7 +222,7 @@ export async function type(client: Client, catalog: Catalog, action: Action, arg
   if (action === 'allow') {
     const flag = (['tab', 'group', 'required', 'perCulture'] as const).find((f) => options[f] !== undefined)
     if (flag) throw new CliError(`--${flag === 'perCulture' ? 'per-culture' : flag} is for "umb type create" and "umb type add".`)
-    const children = rest.map((r) => model.find(r))
+    const children = [...new Set(rest.map((r) => model.find(r)))]
     const element = children.find((c) => c.isElement)
     if (element) throw new CliError(`${element.alias} is an element type, for blocks. It cannot be a page below ${current.alias}.`)
     const added = children.filter((c) => !after.allowedDocumentTypes.some((a: any) => a.documentType.id === c.id))

@@ -14,6 +14,8 @@ const body = (title: string, date: string, name = 'Page') => ({
 })
 let contents: Record<string, any>
 let item: any
+/** What the plain page has below its live version. */
+let older: any[]
 /** What Umbraco leaves out when it rolls back. */
 let forgets: string | undefined
 
@@ -23,11 +25,12 @@ const site = fakeSite(({ method, path, query }) => {
   if (path === 'server/information') return [200, { version: '18.4.0' }]
   if (path === `document/${page}`) return [200, item]
   if (path === `document/${plain}`) return [200, { ...item, id: plain, values: [value('title', 'x')], variants: [{ name: 'Plain', culture: null, segment: null, state: 'Published' }] }]
-  if (path === 'document-version' && query.get('documentId') === plain) return [200, { total: 2, items: [version(draft, 3, { isCurrentDraftVersion: true }), version(live, 3, { isCurrentPublishedVersion: true })] }]
+  if (path === 'document-version' && query.get('documentId') === plain) return [200, { total: 2 + older.length, items: [version(draft, 3, { isCurrentDraftVersion: true }), version(live, 3, { isCurrentPublishedVersion: true }), ...older].slice(0, Number(query.get('take'))) }]
   if (path === 'document-version') {
     if (!query.get('culture')) return [200, { total: 0, items: [] }]
     return [200, { total: 3, items: [version(draft, 3, { isCurrentDraftVersion: true }), version(live, 2, { isCurrentPublishedVersion: true }), version(oldest, 1)].slice(0, Number(query.get('take'))) }]
   }
+  if (path === `element/${id(8)}`) return [200, { id: id(8), isTrashed: true, documentType: { id: 'page' }, values: [], variants: [{ name: 'Summer', culture: null, state: 'Draft' }] }]
   if (path === 'item/user') return [200, [{ id: editor, name: 'Ida' }]]
   if (path === `media/${id(9)}`) return [200, { id: id(9), values: [], variants: [{ name: 'Photo' }] }]
   const [, versionId, action] = path.split('/')
@@ -44,6 +47,7 @@ const site = fakeSite(({ method, path, query }) => {
 
 beforeEach(() => {
   forgets = undefined
+  older = []
   contents = { [draft]: body('Tredje', '2026'), [live]: body('Anden', '2026'), [oldest]: body('Første', '2025') }
   item = { id: page, isTrashed: false, ...structuredClone(contents[draft]) }
 })
@@ -61,6 +65,14 @@ test('the last version shown is compared with the one after it', async () => {
   const { out, err } = await site.umb('history', page, '--culture', 'da-DK', '--take', '2')
   assert.match(out, /^2 .*changed title@da-DK, date/m)
   assert.match(err, /1 more, see them with --take 3/)
+})
+
+test('on a published page the last version shown is compared too', async () => {
+  older = [version(oldest, 1)]
+  const { out, err } = await site.umb('history', plain, '--take', '1')
+  assert.match(out, /^1 .*changed date/m)
+  assert.match(err, /1 more, see them with --take 2/)
+  assert.match((await site.umb('history', plain, '1')).out, /What it changed:/)
 })
 
 test('one version shows what it changed', async () => {
@@ -110,4 +122,18 @@ test('nothing is published when Umbraco did not roll everything back', async () 
 test('a version that is not there, and media, say so', async () => {
   assert.match((await site.umb('rollback', page, '7', '--culture', 'da-DK')).err, /has no version "7"\. It has 1 to 3/)
   assert.match((await site.umb('history', id(9))).err, /keeps no versions of media/)
+})
+
+test('a rollback says which library items visitors will not see', async () => {
+  const layout = [id(8), id(7)].map((contentKey) => ({ contentKey, isExternalContent: true }))
+  contents[oldest].values.push(value('blocks', { layout: { 'Umbraco.BlockList': layout }, contentData: [] }))
+  const { out } = await site.umb('rollback', page, '3', '--culture', 'da-DK')
+  assert.match(out, /"Summer" from the library, which is in the recycle bin/)
+  assert.match(out, new RegExp(`library item ${id(7)}, which is gone`))
+})
+
+test('a rollback to what the draft has already does not publish, and says how to', async () => {
+  const { out, err } = await site.umb('rollback', page, '1', '--culture', 'da-DK', '--publish', '--yes')
+  assert.match(out + err, new RegExp(`It is not live. To publish it: umb publish ${page} --culture da-DK`))
+  assert.deepEqual(site.writes(), [])
 })
