@@ -1,0 +1,82 @@
+---
+title: Find and read content
+description: See what a site has, find a page, and read its draft or what visitors get.
+seo:
+  image: /og/reading.png
+---
+
+| You want to know | Use |
+| --- | --- |
+| What a page can hold | `umb schema` |
+| Where a page is | `umb find` or `umb tree` |
+| What an editor sees, drafts included | `umb get` |
+| What your frontend gets | `umb delivery` |
+
+None of them change anything, so they work with every [access level](/access).
+
+## What a page can hold
+
+`umb schema` lists every type. With a name it shows one:
+
+```umb title="Terminal"
+$ umb schema article
+article  Article  e3000000-0000-0000-0000-000000000003
+  title    TextBox
+  summary  TextArea
+  image    MediaPicker3
+  body     RichText
+  related  MultiNodeTreePicker  types: article
+```
+
+The first column has the names that `umb set` and `umb create` take. `umb schema article.image` shows what a value of one property looks like.
+
+## Find a page
+
+`umb find` searches by name, in content, media, types and templates:
+
+```umb title="Terminal"
+$ umb find harbour
+document  Harbour mornings  PublishedPendingChanges  e0000000-0000-0000-0000-000000000003
+document  Harbour festival (en-US) / Havnefest (da-DK)  Published  e0000000-0000-0000-0000-000000000025
+media  Harbour  e1000000-0000-0000-0000-000000000001
+```
+
+`PublishedPendingChanges` is Umbraco's name for a page that is live and has a newer draft.
+
+`umb tree` shows what is below what. Three dots mean that there is more below:
+
+```umb title="Terminal"
+$ umb tree
+Home  Published  e0000000-0000-0000-0000-000000000001
+  Articles ...  Published  e0000000-0000-0000-0000-000000000002
+  About (en-US) / Om os (da-DK)  Published  e0000000-0000-0000-0000-000000000006
+  Guides ...  Published  e0000000-0000-0000-0000-000000000010
+```
+
+Go on with `umb tree /articles`, or see more levels with `--depth 3`.
+
+### Name a page
+
+A command takes a page in three ways: its id, its path such as `/articles/harbour-mornings`, or an address copied from the backoffice. A path only finds a published page, so use the id for a draft.
+
+## Read a page
+
+`umb get` reads the draft, which is what an editor sees:
+
+```umb title="Terminal"
+$ umb get /articles/harbour-mornings --pick values.summary
+{"values":{"summary":"Coffee by the water before the first ferry leaves."}}
+```
+
+`umb delivery` asks the Delivery API, so you get what visitors see. Here the old summary is still live:
+
+```umb title="Terminal"
+$ umb delivery /articles/harbour-mornings --pick properties.summary
+{"properties":{"summary":"What the harbour looks like before the city wakes up."}}
+```
+
+Without `--pick` you get everything. It also lists pages, here the articles that changed last:
+
+```umb title="Terminal"
+umb delivery --filter contentType:article --sort updateDate:desc
+```

@@ -33,8 +33,20 @@ Two things decide it: the permissions of the API user in Umbraco, and the site's
 
 Lists are compact text. `umb get`, `umb api` and `umb delivery` give JSON, and `--json` gives it from every command that reads or writes. `--pick items.id,items.name` keeps only some fields. A result that is too long for an agent's shell is saved to a file, and the command prints its path and shape.
 
-## The first thing to try
+## Things to ask for
 
-Ask for something that only reads, on a local site:
+Start with something that only reads:
 
 > Use umb to describe our document types, and point out properties that no page uses.
+
+> Use umb to find the articles without a summary.
+
+Then let it change something, on a local site:
+
+> Use umb to write a summary for each article that has none. Show me the plan before you save.
+
+> Use umb to add a hero block at the top of /campaign, with the same image as the front page.
+
+And for the code around it:
+
+> Use umb to look at the event type, and write the TypeScript types and a component for it.

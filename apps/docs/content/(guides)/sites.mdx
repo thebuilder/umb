@@ -52,6 +52,28 @@ Set the first three together where nobody can sign in. They win over saved crede
 
 A script that should go ahead without a [plan](/plans) needs `--yes`. Without it, a command that writes only shows the plan, and ends with exit code 0. With `--json`, `applied` says whether it was done.
 
+This GitHub Actions job runs a [batch](/changing-content#many-changes-at-once) that is in the repository:
+
+```yaml .github/workflows/content.yml
+on: workflow_dispatch
+
+jobs:
+  content:
+    runs-on: ubuntu-latest
+    env:
+      UMBRACO_BASE_URL: https://cms.example.com
+      UMBRACO_CLIENT_ID: ${{ secrets.UMBRACO_CLIENT_ID }}
+      UMBRACO_CLIENT_SECRET: ${{ secrets.UMBRACO_CLIENT_SECRET }}
+      UMBRACO_ACCESS: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm install --global @thebuilder/umbraco-cli
+      - run: umb batch changes.txt --yes
+```
+
 ## A private Delivery API
 
 Only `umb delivery` needs access to it. Everything else goes through the Management API, paths included.

@@ -8,9 +8,31 @@ seo:
 `umb api` reads the API documents from your site, so it knows the operations of your version and of the packages you installed.
 
 ```umb title="Terminal"
-umb api redirect                      # search
-umb api GetRedirectManagement --help  # its parameters, body and access level
-umb api GetRedirectManagement take=5  # run it
+$ umb api redirect
+GetRedirectManagement  GET /v1/redirect-management  Gets a paginated collection of redirect URLs
+GetRedirectManagementById  GET /v1/redirect-management/{id}  Gets a redirect URL
+DeleteRedirectManagementById  DELETE /v1/redirect-management/{id}  Deletes a redirect URL
+...
+```
+
+The first word is the operation's id. Add `--help` to see what it takes:
+
+```umb title="Terminal"
+$ umb api GetRedirectManagement --help
+GetRedirectManagement  GET /umbraco/management/api/v1/redirect-management
+Gets a paginated collection of redirect URLs.
+Access: read
+Parameters:
+  filter?: string
+  skip?: integer
+  take?: integer
+Run it: umb api GetRedirectManagement
+```
+
+A question mark means that you can leave it out. Then run it:
+
+```umb title="Terminal"
+umb api GetRedirectManagement take=5
 ```
 
 Path, query and header parameters go by name. Repeat a name for a list. A body goes in `--body`, as JSON or as a file:
