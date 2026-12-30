@@ -81,7 +81,9 @@ END
 
 When a line cannot run, nothing is changed. Otherwise it prints one plan with a short command that runs it. Put what
 belongs to one item in one line, publish a parent before the pages below it, and use what a line creates in the next
-batch. If a change fails, it stops there and prints how to go on. A long plan goes to a file: read it before you run it.
+batch. If a change fails, it stops there and prints how to go on. When the lines do not depend on each other, add
+`--continue-on-error`: it does the rest, and ends with what failed and a command that tries only those again. A long plan
+goes to a file: read it before you run it.
 
 ## Blocks
 

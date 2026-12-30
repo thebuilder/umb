@@ -74,6 +74,7 @@ const flags = {
   required: { type: 'string', multiple: true },
   'per-culture': { type: 'string', multiple: true },
   from: { type: 'string' },
+  'continue-on-error': { type: 'boolean' },
 } as const
 
 type Flag = keyof typeof flags
@@ -105,7 +106,7 @@ const accepted: Record<string, Flag[]> = {
   rollback: [...write, 'culture', 'publish'],
   block: [...write, ...output, 'culture', 'publish', 'before', 'after', 'in', 'name', 'parent'],
   type: [...write, 'name', 'icon', 'parent', 'element', 'at-root', 'library', 'tab', 'group', 'required', 'per-culture'],
-  batch: [...write, 'from'],
+  batch: [...write, 'from', 'continue-on-error'],
   move: [...write],
   copy: [...write, 'below'],
   upload: [...write, 'name', 'parent', 'type'],
@@ -273,7 +274,7 @@ async function run(argv: string[]) {
         return { ...line, onlyContent: true, run: () => Promise.reject(error) }
       }
     })
-    return batch(client, file, read, { ...go, site: o.site, from })
+    return batch(client, file, read, { ...go, site: o.site, from, goOn: o['continue-on-error'] })
   }
   return onSite(client, catalog, command, args, o, go)
 }

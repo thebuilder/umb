@@ -1,6 +1,7 @@
 // Runs the built CLI against a real site and changes it, so point it at one you can throw away.
 // UMBRACO_BASE_URL, UMBRACO_CLIENT_ID, UMBRACO_CLIENT_SECRET: an administrator API user.
 // The site needs a document type "article" with title, body and image, allowed below E2E_PARENT.
+// The rest is as in the sample of umbraco-delivery-api-inspector, such as a "guidePage" that can be below the home page and itself.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync } from 'node:fs'
@@ -144,6 +145,21 @@ test('a batch makes, changes and trashes pages with one plan', () => {
   assert.deepEqual(ids.map((id: string) => data('delivery', id).properties.title), ['New 0', 'New 1', 'New 2'])
   change(ids.map((id: string) => `trash ${id}`))
   assert.deepEqual(ids.map((id: string) => data('get', id).isTrashed), [true, true, true])
+})
+
+test('with --continue-on-error a batch does the other lines, and gives the failed one to try again', () => {
+  const make = (name: string, under: string): string => JSON.parse(umb('create', 'guidePage', '--parent', under, '--name', name, `title=${name}`, '--yes', '--json')).id
+  const [above, other] = [make('CLI above', '/'), make('CLI other', '/')]
+  const below = make('CLI below', above)
+  // Umbraco does not publish a page below one that is not live.
+  const { status, stderr } = spawnSync(process.execPath, [cli, 'batch', `publish ${below}\nset ${other} title=Done`, '--continue-on-error', '--yes'], { env, encoding: 'utf8' })
+  assert.equal(status, 1, stderr)
+  assert.match(stderr, /1 of 2 changes failed/)
+  assert.equal(data('get', other).values.title, 'Done')
+  umb('publish', above, '--yes')
+  umb(.../again: umb (batch .+)/.exec(stderr)![1]!.split(' '), '--yes')
+  assert.match(JSON.stringify(data('get', below).state), /Published/)
+  for (const id of [above, other]) umb('trash', id, '--yes')
 })
 
 test('every type and data type survives an edit unchanged, apart from the edit', () => {

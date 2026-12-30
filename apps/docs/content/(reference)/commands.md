@@ -364,7 +364,7 @@ one.
 ### batch
 
 ```umb title="umb help batch"
-umb batch <file, text or -> [--from <line>]
+umb batch <file, text or -> [--from <line>] [--continue-on-error]
 
 Many changes with one plan. Each line is a command as you would run it, without "umb":
 set, create, block, publish, unpublish, move, copy, trash, upload, rollback, type, api.
@@ -387,6 +387,10 @@ batch, and publish a parent before the pages below it.
 If something changed since the plan, nothing is done: make the plan again. If a line
 fails or its content changes during the run, it stops there and says how to go on.
 
+With --continue-on-error it does the other lines too. It ends with what failed, a
+command that tries only those lines again, and an exit code that is not 0. It still
+stops when the site does not answer or the sign-in is refused.
+
 Quotes work as in a shell, and nothing else does: no variables, no pipes. Put a Windows
 path in quotes. A line can also be JSON, such as ["set", "<id>", "title=It's \"new\""].
 # starts a comment on a line of its own. A file in alias=@file is read from the folder
@@ -397,6 +401,8 @@ you are in.
   --no-input     never ask, only show the plan
   --json         the plan and the result as JSON, without asking
   --from <line>  leave out the lines before this one
+  --continue-on-error
+                 go on with the other lines when one fails
 ```
 
 ## Everything else

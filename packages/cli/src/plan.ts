@@ -42,6 +42,8 @@ export interface WriteOptions {
   /** For a batch: whether to go ahead with this change. Nothing is printed or asked, and the result goes to `result`. */
   decide?: (plan: Plan, ids: { id: string; own: string }) => boolean
   result?: (result: Result) => void
+  /** Called when Umbraco took the write. What comes after it, such as publishing, can still fail. */
+  sent?: () => void
 }
 
 /** The plan somebody agreed to is not what would happen now. */
@@ -71,7 +73,9 @@ export async function apply(client: Client, plan: Plan, options: WriteOptions): 
   const send = async () => {
     await plan.prepare?.()
     try {
-      return await client.request(plan.method, plan.path, plan.options)
+      const reply = await client.request(plan.method, plan.path, plan.options)
+      options.sent?.()
+      return reply
     } catch (error) {
       await plan.undo?.()
       throw error

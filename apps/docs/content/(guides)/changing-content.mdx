@@ -94,6 +94,14 @@ Every line is still checked first, and nothing is changed if one of them cannot 
 
 If something changed since the plan, nothing is done: make the plan again. The changes are made one at a time. If one fails, or somebody changes its content during the run, the CLI stops there and says how to go on.
 
+When the lines don't depend on each other, one failure doesn't have to hold up the rest:
+
+```umb title="Terminal"
+umb batch changes.txt --continue-on-error
+```
+
+It does the other lines, then lists what failed and gives a command that tries only those again. The exit code is not 0 when a line failed, so a CI job fails too. It still stops when the site doesn't answer or refuses the sign-in.
+
 Put what belongs to one item in one line. A line cannot use an item that an earlier line creates, or one that another line trashes. Publish a parent before the pages below it.
 
 ## History
