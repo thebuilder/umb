@@ -4,7 +4,10 @@
   "description": "CLI for Umbraco. Read and change a site through the Management and Delivery APIs, for coding agents and for people.",
   "keywords": [
     "umbraco",
+    "umbraco-cms",
+    "umb",
     "cli",
+    "command-line",
     "management-api",
     "delivery-api",
     "agents"

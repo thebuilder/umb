@@ -15,7 +15,7 @@ const groups = {
 export const reference = () => {
   const parts = [`---
 title: Commands
-description: Every umb command with its options.
+description: Every umb command for Umbraco, with its options.
 seo:
   image: /og/commands.png
 ---
