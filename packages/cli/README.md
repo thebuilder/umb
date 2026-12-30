@@ -162,16 +162,6 @@ npm install --global @thebuilder/umb-browse
 umb browse
 ```
 
-## If you installed it as umbraco-cli
-
-Until version 0.5.0 the packages were called `@thebuilder/umbraco-cli` and `@thebuilder/umbraco-browse`. Remove them
-first, because the old and the new package both have the `umb` command. Your sites and sign-ins stay.
-
-```bash
-npm uninstall --global @thebuilder/umbraco-cli @thebuilder/umbraco-browse
-npm install --global @thebuilder/umb
-```
-
 ## Work on it
 
 See the [repository](https://github.com/thebuilder/umb#work-on-it). `node scripts/catalog.mjs` rebuilds the

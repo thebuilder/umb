@@ -14,8 +14,6 @@ npx @thebuilder/umb-browse
 It uses the sites and sign-in of [umb](https://www.npmjs.com/package/@thebuilder/umb). `--site live`
 picks another site in `umb.json`. Installed globally next to the CLI, it also starts with `umb browse`.
 
-Until version 0.5.0 this package was called `@thebuilder/umbraco-browse`. Remove that one before you install this.
-
 | Key | |
 | --- | --- |
 | up, down | move, or scroll the page |
