@@ -43,13 +43,13 @@ sequenceDiagram
     loop 20 times
         Note over A: Pick the next call
         A->>M: Call the update tool
-        M->>U: Save the page
+        M->>U: Read and save
         U-->>M: Saved
         M-->>A: Result
     end
 ```
 
-With `umb batch`, it writes all the changes first and then makes two calls, one for the plan and one to run it:
+With `umb batch`, it writes all the changes once it has found the pages, and then makes two calls, one for the plan and one to run it:
 
 ```mermaid
 ---
@@ -67,13 +67,14 @@ sequenceDiagram
     C-->>A: One plan
     Note over A: Check the plan
     A->>C: Run the plan
+    C->>U: Read them again
     loop 20 times
-        C->>U: Save the page
+        C->>U: Check and save
     end
     C-->>A: One result
 ```
 
-If a save fails, `umb` stops there and says what is done and what is left. The pages it already saved stay changed.
+If a save fails, or a page changed in the meantime, `umb` stops there and says what is done and what is left. The pages it already saved stay changed.
 
 Some agents send several MCP calls in one step, and then need fewer steps than the first diagram shows.
 
