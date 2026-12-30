@@ -25,6 +25,16 @@ interface Command extends Line {
   run: (hooks: WriteOptions) => Promise<unknown>
 }
 
+interface Failure {
+  command: Command
+  title: string
+  error: CliError
+  /** Some of it can be done, such as saved and not published. */
+  partly: boolean
+  /** The new item is there. */
+  made: boolean
+}
+
 interface Planned {
   command: Command
   plan?: Plan
@@ -233,11 +243,11 @@ function show(client: Client, planned: Planned[], id: string, ask: boolean, batc
 const numbered = (lines: Line[]) => Array.from({ length: lines.at(-1)!.number }, (_, i) => JSON.stringify(lines.find((l) => l.number === i + 1)?.words) ?? '').join('\n')
 
 /** `umb batch`: many changes with one plan. */
-export async function batch(client: Client, source: string, commands: Command[], options: WriteOptions & { site?: string; from?: number }) {
+export async function batch(client: Client, source: string, commands: Command[], options: WriteOptions & { site?: string; from?: number; goOn?: boolean }) {
   const planned = await planAll(client, commands, options)
   const work = planned.filter((p) => p.plan)
   if (!work.length) return say(options, 'Nothing to change: every line has its result already.', { applied: false })
-  const commandFor = (source: string, from?: number) => `umb batch ${/[^\w./\\:~-]/.test(source) ? `"${source}"` : source}${options.site ? ` --site ${options.site}` : ''}${from ? ` --from ${from}` : ''}`
+  const commandFor = (source: string, from?: number) => `umb batch ${/[^\w./\\:~-]/.test(source) ? `"${source}"` : source}${options.site ? ` --site ${options.site}` : ''}${from ? ` --from ${from}` : ''}${options.goOn ? ' --continue-on-error' : ''}`
   const id = createHash('sha256').update(JSON.stringify(work.map((p) => p.id))).digest('hex').slice(0, 8)
   if (options.plan !== undefined && options.plan !== id) {
     throw new PlanChanged(`The plan is now ${id}, not ${options.plan}. The content or the batch is not the same as in that plan. Run it without --plan and look again.`)
@@ -255,8 +265,36 @@ export async function batch(client: Client, source: string, commands: Command[],
   client.memory = commands.every((c) => c.onlyContent) ? { replies, keep: (path) => /\/v1\/((document|media|data)-type|language|server)(\/|$)/.test(path) } : undefined
   pipe.goOn = true
   const results: { line: number; [more: string]: unknown }[] = []
+  /** The end of a run that went on after a failure, with a batch of only the lines that are not done. */
+  const unfinished = (left: Command[]) => {
+    const again = [...failures.filter((f) => !f.made).map((f) => f.command), ...left]
+    // The lines that are done can have changed the address of a page, so these have ids.
+    const file = again.length ? saveOutput(numbered(again.map((c) => ({ number: c.number, words: withIds(client, c.words, c.culture) }))), 'batch.txt') : undefined
+    const list = failures.map((f) => ({ line: f.command.number, title: f.title, message: f.error.message, ...(f.partly ? { partly: true } : {}), ...(f.made ? { made: true } : {}) }))
+    const { shown, left: hidden } = fitting(list)
+    const data = { applied: results.length > 0 || failures.some((f) => f.partly), results, failures: list, left: left.length, ...(file ? { batch: file } : {}) }
+    const text = JSON.stringify(data)
+    const last = failures.at(-1)!
+    return new CliError(
+      [
+        `${failures.length} of ${changes(work.length)} failed${left.length ? `, and it stopped at line ${last.command.number}, because the others would fail too` : ''}.`,
+        ...(options.json
+          ? []
+          : [
+              ...shown.flatMap((f) => [`Line ${f.line}: ${f.title}`, ...f.message.split('\n').map((l) => `  ${l}`), ...(f.made ? ['  It is made already, so it is not in the lines to try again.'] : f.partly ? ['  A part of it may be done already.'] : [])]),
+              ...(hidden ? [`The other ${hidden} are in ${saveOutput(text, 'results.json')}`] : []),
+              `${results.length === 1 ? '1 change is' : `${results.length} changes are`} done${left.length ? `, and ${left.length === 1 ? '1 is' : `${left.length} are`} left` : ''}.`,
+              ...(file ? [`To try ${left.length ? 'what is not done' : again.length === 1 ? 'that line' : 'those lines'} again: ${commandFor(file)}`] : []),
+            ]),
+      ].join('\n'),
+      (left.length ? last : failures[0]!).error.exitCode,
+      { data: text.length <= limit ? data : { applied: data.applied, done: results.length, failed: failures.length, left: left.length, ...(file ? { batch: file } : {}), file: saveOutput(text, 'results.json') } },
+    )
+  }
+  const failures: Failure[] = []
   for (const [i, { command: line, own, plan }] of work.entries()) {
     let started = false
+    let sent = false
     let result: Result | undefined
     try {
       await line.run({
@@ -269,12 +307,22 @@ export async function batch(client: Client, source: string, commands: Command[],
           return (started = true)
         },
         result: (r) => (result = r),
+        sent: () => (sent = true),
       })
       // Somebody else can have made the same change in the meantime.
       if (!started && !result) throw new PlanChanged('Its content changed after the plan was made.')
     } catch (error) {
       if (!(error instanceof CliError)) throw error
       const left = work.length - i - 1
+      // Doing it again would make a second one.
+      const made = sent && plan!.method === 'POST' && line.words[0] !== 'rollback'
+      if (options.goOn) {
+        failures.push({ command: line, title: plan!.title, error, partly: sent || (started && error.exitCode === Exit.network), made })
+        // Without the site or a sign-in the other lines fail too.
+        if (left && (error.exitCode === Exit.network || error.exitCode === Exit.auth)) throw unfinished(work.slice(i + 1).map((p) => p.command))
+        if (!options.json) console.log(`${dim(`${i + 1}/${work.length}`)} Line ${line.number} failed.`)
+        continue
+      }
       const next = work[i + 1]?.command.number
       // The lines that are done can have changed the address of a page, so the rest goes on with ids.
       const rest = commands.filter((c) => c.number >= line.number).map((c) => ({ number: c.number, before: c.words, after: withIds(client, c.words, c.culture) }))
@@ -286,7 +334,7 @@ export async function batch(client: Client, source: string, commands: Command[],
           `Line ${line.number} failed: ${plan!.title}`,
           ...error.message.split('\n'),
           `${i === 1 ? '1 change is' : `${i} changes are`} done, and ${left === 1 ? '1 is' : `${left} are`} left.`,
-          started ? `Look at this one first, because a part of it can be done. To do it again and go on: ${again}${next ? `. To go on after it: ${commandFor(file, next)}` : ''}` : `To go on from there: ${again}`,
+          made ? `It is made already, so do not run this line again.${next ? ` To go on after it: ${commandFor(file, next)}` : ''}` : started ? `Look at this one first, because a part of it can be done. To do it again and go on: ${again}${next ? `. To go on after it: ${commandFor(file, next)}` : ''}` : `To go on from there: ${again}`,
           ...(moved ? ['That file has ids for the paths, because the changes that are done can lead a path elsewhere.'] : []),
         ].join('\n'),
         error.exitCode,
@@ -297,6 +345,7 @@ export async function batch(client: Client, source: string, commands: Command[],
     results.push({ line: line.number, ...more, message })
     if (!options.json) console.log(`${dim(`${i + 1}/${work.length}`)} ${message.split('\n').map(clean).join('\n     ')}`)
   }
+  if (failures.length) throw unfinished([])
   if (options.json) {
     const text = JSON.stringify({ applied: true, results })
     console.log(text.length <= limit ? text : JSON.stringify({ applied: true, changes: results.length, file: saveOutput(text, 'results.json') }))

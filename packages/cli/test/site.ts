@@ -29,6 +29,8 @@ export function fakeSite(answer: (request: Request) => Answer | undefined) {
       const asked = { method: request.method!, path, query: url.searchParams, body: /^[[{]/.test(text) ? JSON.parse(text) : text }
       site.requests.push(asked)
       const [status, data] = path === 'security/back-office/token' ? [200, { access_token: 't', expires_in: 300 }] : (answer(asked) ?? [404, { title: 'Not found' }])
+      // No answer at all.
+      if (!status) return void response.destroy()
       response.writeHead(status, { 'content-type': 'application/json' }).end(data === undefined ? '' : JSON.stringify(data))
     })
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))

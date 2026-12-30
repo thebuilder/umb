@@ -16,6 +16,9 @@ let parents: Record<string, string>
 /** Umbraco's answer to publishing. */
 let publishes = 200
 let user: any
+/** A page that Umbraco does not save, and one that the site gives no answer for. */
+let refuses: string | undefined
+let breaks: string | undefined
 const page = (n: number) => pages[id(n)]
 const titles = () => [1, 2, 3].map((n) => page(n).values[0].value)
 
@@ -23,6 +26,7 @@ beforeEach(() => {
   afterWrite = () => {}
   parents = {}
   publishes = 200
+  refuses = breaks = undefined
   user = { name: 'Ida', lastLoginDate: '1' }
   pages = Object.fromEntries([1, 2, 3].map((n) => [id(n), { id: id(n), documentType: { id: type.id }, template: null, isTrashed: false, values: [{ alias: 'title', culture: null, segment: null, editorAlias: 'x', value: `Old ${n}` }], variants: [{ culture: null, segment: null, name: `Page ${n}`, state: 'Draft' }] }]))
 })
@@ -56,10 +60,17 @@ const site = fakeSite((request) => {
   if ( action === 'referenced-descendants') return [200, { total: 0, items: [] }]
   if (path === 'tree/document-type/root') return [200, { total: 1, items: [{ id: type.id, hasChildren: false }] }]
   if (path === 'document-type/batch' || path === 'data-type/batch') return [200, { items: path.startsWith('document') ? [type] : [] }]
+  if (path === 'document' && method === 'POST') {
+    pages[body.id] = { ...structuredClone(page(1)), id: body.id, values: body.values, variants: body.variants }
+    afterWrite(request)
+    return [201]
+  }
   if (resource !== 'document') return
   const found = pages[itemId!]
   if (!found) return [404, { title: 'Not found' }]
   if (method === 'GET') return [200, found]
+  if (itemId === refuses) return [400, { title: 'Too long' }]
+  if (itemId === breaks) return [0]
   if (action === 'move-to-recycle-bin') found.isTrashed = true
   else if (action === 'publish' && publishes !== 200) return [publishes, { title: 'Not allowed' }]
   else if (action === 'publish') found.variants[0].state = 'Published'
@@ -324,4 +335,67 @@ test('a file that is not there, or not UTF-8, says so', async () => {
   assert.match((await site.umb('batch', file)).err, /is not UTF-8/)
   writeFileSync(file, `\uFEFF${three[0]}`)
   assert.equal((await site.umb('batch', file, '--yes')).code, 0)
+})
+
+const goOn = '--continue-on-error'
+const retryOf = (text: string) => /again: umb (batch .+)/.exec(text)![1]!.split(' ')
+
+test('with --continue-on-error the other lines are done, and only the failed ones are left to try again', async () => {
+  refuses = id(1)
+  afterWrite = ({ path }) => path.endsWith(id(2)) && (page(3).values[0].value = 'Somebody else')
+  const lines = [...three, `publish ${id(4)}`]
+  pages[id(4)] = { ...structuredClone(page(1)), id: id(4) }
+  const { code, out, err } = await batch(lines, goOn, '--yes')
+  assert.equal(code, 1)
+  assert.match(out, /^1\/4 Line 1 failed\.\n2\/4 Saved "Page 2".*\n3\/4 Line 5 failed\.\n4\/4 Published/)
+  assert.match(err, /^2 of 4 changes failed\.\nLine 1: Update .*\n {2}PUT .* returned 400\.\n {2}Too long\nLine 5: Update .*\n {2}Its content changed after the plan was made\.\n2 changes are done\.\nTo try those lines again: umb batch \S+ --continue-on-error\n$/)
+  assert.deepEqual(titles(), ['Old 1', 'New 2', 'Somebody else'])
+
+  refuses = undefined
+  afterWrite = () => {}
+  site.requests = []
+  const again = await site.umb(...retryOf(err), '--yes')
+  assert.equal(again.code, 0, again.err)
+  assert.deepEqual(site.writes().map((w) => w.path), [`document/${id(1)}`, `document/${id(3)}`])
+})
+
+test('--continue-on-error still changes nothing when a line cannot run', async () => {
+  const { code } = await batch([three[0]!, `set ${id(2)} titel=x`], goOn, '--yes')
+  assert.equal(code, 2)
+  assert.deepEqual(site.writes(), [])
+})
+
+test('the plan keeps --continue-on-error in its command', async () => {
+  assert.match((await batch(three, goOn)).out, /To do it: umb batch \S+ --continue-on-error --plan/)
+})
+
+test('--continue-on-error stops when the site does not answer', async () => {
+  refuses = id(1)
+  breaks = id(2)
+  const { code, err } = await batch(three, goOn, '--yes')
+  assert.equal(code, 4)
+  assert.match(err, /^2 of 3 changes failed, and it stopped at line 4/)
+  assert.match(err, /A part of it may be done already\.\n0 changes are done, and 1 is left/)
+  assert.equal(titles()[2], 'Old 3')
+  refuses = breaks = undefined
+  assert.equal((await site.umb(...retryOf(err), '--yes')).code, 0)
+  assert.deepEqual(titles(), ['New 1', 'New 2', 'New\n"3"'])
+})
+
+test('a page that was made and not published is not made twice', async () => {
+  publishes = 403
+  const create = 'create page --parent root --name New title=x --publish'
+  const { out } = await batch([create, three[0]!], goOn, '--yes', '--json')
+  const answer = JSON.parse(out)
+  assert.deepEqual([answer.applied, answer.results.map((r: any) => r.line), answer.failures.map((f: any) => [f.line, f.partly, f.made]), 'batch' in answer], [true, [2], [[1, true, true]], false])
+  assert.match((await batch([create, `set ${id(2)} title=y`], '--yes')).err, /It is made already, so do not run this line again\. To go on after it: umb batch \S+ --from 2/)
+})
+
+test('the lines to try again have ids for their paths', async () => {
+  refuses = id(2)
+  const { err } = await batch(['set /parent --name Renamed', 'set /parent/child title=Changed'], goOn, '--yes')
+  refuses = undefined
+  const done = await site.umb(...retryOf(err), '--yes')
+  assert.equal(done.code, 0, done.err)
+  assert.equal(page(2).values[0].value, 'Changed')
 })

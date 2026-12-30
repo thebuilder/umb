@@ -208,7 +208,7 @@ below another. Name a data type as the backoffice does, or by id. "umb tree --ki
   --library              its content can be in the library, on Umbraco 18 and later
   --at-root              its pages can be at the top of the tree
 ${writes}`,
-  batch: `umb batch <file, text or -> [--from <line>]
+  batch: `umb batch <file, text or -> [--from <line>] [--continue-on-error]
 
 Many changes with one plan. Each line is a command as you would run it, without "umb":
 ${inBatch.join(', ')}.
@@ -230,12 +230,17 @@ item in one line, use what a line creates in the next batch, and publish a paren
 If something changed since the plan, nothing is done: make the plan again. If a line fails or its content changes during
 the run, it stops there and says how to go on.
 
+With --continue-on-error it does the other lines too. It ends with what failed, a command that tries only those lines
+again, and an exit code that is not 0. It still stops when the site does not answer or the sign-in is refused.
+
 Quotes work as in a shell, and nothing else does: no variables, no pipes. Put a Windows path in quotes. A line can also
 be JSON, such as ["set", "<id>", "title=It's \\"new\\""]. # starts a comment on a line of its own. A file in
 alias=@file is read from the folder you are in.
 
 ${writes}
-  --from <line>  leave out the lines before this one`,
+  --from <line>  leave out the lines before this one
+  --continue-on-error
+                 go on with the other lines when one fails`,
   move: `umb move <id or path> <new parent or root>
 
 Moves a page, a media item or a library element, with everything below it.
