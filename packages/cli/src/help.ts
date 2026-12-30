@@ -24,6 +24,7 @@ Write
   rollback <id> <n>      go back to a version
   trash <id>             move to the recycle bin
   upload <file>          add a media item
+  batch <file>           many changes, one plan
 
 Any other operation
   api [words]            search what the site has
@@ -40,6 +41,9 @@ Set up
 Add --site <name> for another site, and --json for
 JSON. "umb help <command>" has the options.
 https://umbraco-cli.thebuilder.dk`
+
+/** The commands that a line of "umb batch" can be. */
+export const inBatch = ['set', 'create', 'block', 'publish', 'unpublish', 'move', 'copy', 'trash', 'upload', 'rollback', 'type', 'api']
 
 const values = `Values
   title=Hello            text
@@ -204,6 +208,34 @@ below another. Name a data type as the backoffice does, or by id. "umb tree --ki
   --library              its content can be in the library, on Umbraco 18 and later
   --at-root              its pages can be at the top of the tree
 ${writes}`,
+  batch: `umb batch <file, text or -> [--from <line>]
+
+Many changes with one plan. Each line is a command as you would run it, without "umb":
+${inBatch.join(', ')}.
+
+  umb batch changes.txt
+
+With this in changes.txt:
+
+  set /articles/first title="New title" --publish
+  create article --parent /articles/ --name "Third" title="Third"
+  trash <id>
+
+"umb batch -" reads the lines from stdin, and one quoted argument can hold them too. Both are saved to a file, so the
+command that runs the plan is short.
+
+When a line cannot run, nothing is changed. Each line is planned from the site as it is now. So put what belongs to one
+item in one line, use what a line creates in the next batch, and publish a parent before the pages below it.
+
+If something changed since the plan, nothing is done: make the plan again. If a line fails or its content changes during
+the run, it stops there and says how to go on.
+
+Quotes work as in a shell, and nothing else does: no variables, no pipes. Put a Windows path in quotes. A line can also
+be JSON, such as ["set", "<id>", "title=It's \\"new\\""]. # starts a comment on a line of its own. A file in
+alias=@file is read from the folder you are in.
+
+${writes}
+  --from <line>  leave out the lines before this one`,
   move: `umb move <id or path> <new parent or root>
 
 Moves a page, a media item or a library element, with everything below it.

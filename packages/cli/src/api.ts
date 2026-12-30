@@ -75,6 +75,7 @@ export function api(client: Client, catalog: Catalog, args: string[], options: W
   const [first = '', second = ''] = args
   const raw = isMethod(first) && second.startsWith('/')
   const names = raw || catalog.find(first) !== undefined || options.body !== undefined || args.slice(1).some((a) => a.includes('='))
+  if (!names && options.decide) throw new CliError(`There is no operation "${args.join(' ')}". "umb api ${args.join(' ')}" searches for it.`)
   if (!names || options.help || options.response) return describeApi(catalog, args, options)
   if (options.take !== undefined) throw new CliError(`--take is for a search. For the operation, write take=${options.take}.`)
   return call(client, catalog, args, options)
@@ -127,6 +128,7 @@ async function call(client: Client, catalog: Catalog, args: string[], options: W
   }
   const request: RequestOptions = { query: query as Query, headers, json, form, jsonType: isJson(operation?.body?.type) ? operation!.body!.type : undefined }
   if (accessFor(method, normalizePath(path)) === 'read') {
+    if (options.decide) throw new CliError(`${operation?.id ?? path} only reads, and a batch is for changes.`)
     print((await client.request(method, path, request)).data, options)
     return
   }
@@ -140,10 +142,15 @@ async function call(client: Client, catalog: Catalog, args: string[], options: W
     ...(body.length > 200 ? [`(${body.length - 200} more lines of the body are not shown)`] : []),
   ]
   const formFields = form && (await Promise.all([...form].map(async ([k, v]) => [k, typeof v === 'string' ? v : Buffer.from(await v.arrayBuffer()).toString('base64')])))
-  const reply = await apply(client, { title: `${operation ? `${operation.id}: ` : ''}${method} ${path}`, method, path, options: request, details: shown, fingerprint: [query, headers, json, formFields] }, options)
+  // What it changes counts too, so a plan does not overwrite what somebody else wrote after it was made.
+  const looked = options.decide || !options.yes || options.plan !== undefined
+  const entity = looked && method !== 'POST' && atPath(catalog, 'GET', path) ? (await client.request('GET', path, { tolerate: [400, 401, 403, 404] })).data : undefined
+  // The dates in it say when somebody signed in or saved the same again.
+  const current = entity && typeof entity === 'object' ? Object.fromEntries(Object.entries(entity).filter(([name]) => !/date$/i.test(name))) : undefined
+  const reply = await apply(client, { title: `${operation ? `${operation.id}: ` : ''}${method} ${path}`, method, path, options: request, details: shown, fingerprint: [query, headers, json, formFields, current] }, options)
   if (!reply) return
   const made = reply.headers['umb-generated-resource']
-  if (reply.data && (options.pick || !options.json)) print(reply.data, options)
+  if (reply.data && !options.result && (options.pick || !options.json)) print(reply.data, options)
   else say(options, `Done (${reply.status}).${made ? ` New id: ${made}` : ''}`, { applied: true, status: reply.status, ...(made ? { id: made } : {}), ...(reply.data ? { data: reply.data } : {}) })
 }
 

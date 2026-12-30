@@ -190,6 +190,7 @@ async function createType(client: Client, catalog: Catalog, alias: string, args:
   const done = await apply(
     client,
     {
+      item: `the type ${alias.toLowerCase()}`,
       title: `Create the ${type.isElement ? 'element' : 'document'} type "${type.name}" (${alias})${folder ? ` in "${folder.name}"` : ''}`,
       method: 'POST',
       path: `${managementApi}/document-type`,

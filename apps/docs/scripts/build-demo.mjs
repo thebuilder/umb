@@ -30,6 +30,7 @@ await build({
     'node:os': node('os'),
     'node:path': 'path-browserify',
     'node:readline/promises': node('readline'),
+    'node:tty': node('tty'),
     'node:url': node('url'),
     'node:util': node('util'),
     'node:zlib': node('zlib'),

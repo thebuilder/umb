@@ -63,6 +63,20 @@ In a terminal the output has colours, columns and a pager. Elsewhere it is compa
 
 `umb help` lists the commands and `umb help set` explains one.
 
+Many changes can go in one file, with one plan for all of them:
+
+```bash
+umb batch changes.txt
+```
+
+```
+set /articles/harbour-mornings title="Harbour evenings" --publish
+create article --parent /articles/ --name "Third" title="Third"
+trash /articles/first
+```
+
+When one line cannot run, nothing is changed. The lines can also come from stdin, with `umb batch -`.
+
 For blocks there is `umb block`, which keeps the parts of a block value in step:
 
 ```bash

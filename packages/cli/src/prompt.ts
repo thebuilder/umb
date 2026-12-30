@@ -1,4 +1,6 @@
+import { openSync } from 'node:fs'
 import { createInterface } from 'node:readline/promises'
+import { ReadStream } from 'node:tty'
 import { CliError } from './errors.ts'
 
 class Cancelled extends CliError {
@@ -7,8 +9,8 @@ class Cancelled extends CliError {
   }
 }
 
-export async function ask(question: string, fallback = ''): Promise<string> {
-  const prompt = createInterface({ input: process.stdin, output: process.stderr })
+export async function ask(question: string, fallback = '', input: NodeJS.ReadStream = process.stdin): Promise<string> {
+  const prompt = createInterface({ input, output: process.stderr })
   // Ctrl+C rejects the question, and Ctrl+D closes the prompt and leaves the question waiting.
   const closed = new Promise<never>((_, reject) => prompt.once('close', () => reject(new Cancelled())))
   try {
@@ -20,14 +22,28 @@ export async function ask(question: string, fallback = ''): Promise<string> {
   }
 }
 
-/** Yes only for y or yes. Enter alone, Ctrl+C and Ctrl+D mean no. */
-export async function confirm(question: string): Promise<boolean> {
+/** Where a person types: stdin, or the terminal itself when something is piped into stdin. */
+export function keyboard(): NodeJS.ReadStream | undefined {
+  if (process.stdin.isTTY) return process.stdin
+  if (!process.stdout.isTTY || !process.stderr.isTTY) return undefined
   try {
-    return /^y(es)?$/i.test(await ask(`${question} [y/N]`))
+    return new ReadStream(openSync(process.platform === 'win32' ? '\\\\.\\CONIN$' : '/dev/tty', 'r'))
+  } catch {
+    return undefined
+  }
+}
+
+/** Yes only for y or yes. Enter alone, Ctrl+C and Ctrl+D mean no. */
+export async function confirm(question: string, input?: NodeJS.ReadStream): Promise<boolean> {
+  try {
+    return /^y(es)?$/i.test(await ask(`${question} [y/N]`, '', input))
   } catch (error) {
     if (!(error instanceof Cancelled)) throw error
     process.stderr.write('\n')
     return false
+  } finally {
+    // An open terminal keeps the program running.
+    if (input && input !== process.stdin) input.destroy()
   }
 }
 

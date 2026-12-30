@@ -1,6 +1,6 @@
 import type { Catalog } from './catalog.ts'
 import { type Client, managementApi } from './client.ts'
-import { assertPublishable, type ContentOptions, cultureOf, culturesToPublish, describeCultures, type Kind, label, nameOf, publishNow, type Target } from './content.ts'
+import { assertPublishable, type ContentOptions, cultureOf, culturesToPublish, describeCultures, type Kind, label, nameOf, publish, publishNow, type Target } from './content.ts'
 import { CliError, Exit } from './errors.ts'
 import { readItems } from './library.ts'
 import { type OutputOptions, print } from './output.ts'
@@ -150,7 +150,8 @@ export async function rollback(client: Client, catalog: Catalog, target: Target,
   const details = diff(now, wanted)
   if (!details.length) {
     const live = item.variants.find((v: any) => (v.culture ?? null) === culture)?.state === 'Published'
-    say(options, `Nothing to change: the draft has the content of version ${found.version} already.${options.publish && !live ? ` It is not live. To publish it: umb publish ${id}${culture ? ` --culture ${culture}` : ''}` : ''}`, { applied: false, id })
+    if (options.publish && !live) return publish(client, target, options, [culture])
+    say(options, `Nothing to change: the draft has the content of version ${found.version} already.`, { applied: false, id })
     return
   }
   const items = [...(await readItems(client, libraryIn(wanted.values))).entries()].filter(([, i]) => !i || i.trashed)
@@ -169,6 +170,8 @@ export async function rollback(client: Client, catalog: Catalog, target: Target,
       options: { query: { culture: culture ?? undefined } },
       details: [...details, ...(shared.length ? ['', `All languages share ${shared.join(', ')}, so this changes there too.`] : []), ...(missing.length ? ['', ...missing] : [])],
       fingerprint: [found.id, now, wanted, cultures, missing],
+      item: id,
+      warnings: missing,
     },
     options,
   )

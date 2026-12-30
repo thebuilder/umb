@@ -16,7 +16,7 @@ type Answer = [number, unknown?]
 
 /** A stand-in for a site: a test file says what it answers, and runs `umb` against it. */
 export function fakeSite(answer: (request: Request) => Answer | undefined) {
-  const site = { requests: [] as Request[], origin: '', umb, writes: () => site.requests.filter((r) => r.method !== 'GET' && !/token$|\/validate$/.test(r.path)) }
+  const site = { requests: [] as Request[], origin: '', umb, umbWith, home: () => home, writes: () => site.requests.filter((r) => r.method !== 'GET' && !/token$|\/validate$/.test(r.path)) }
   let server: http.Server
   let home: string
 
@@ -40,12 +40,18 @@ export function fakeSite(answer: (request: Request) => Answer | undefined) {
     home = mkdtempSync(join(tmpdir(), 'umb-test-'))
   })
 
-  function umb(...args: string[]): Promise<{ code: number; out: string; err: string }> {
+  function umb(...args: string[]) {
+    return umbWith({}, ...args)
+  }
+
+  /** With other environment variables, or with nobody who reads what it prints. */
+  function umbWith(more: { env?: Record<string, string>; closed?: boolean }, ...args: string[]): Promise<{ code: number; out: string; err: string }> {
     const child = spawn(process.execPath, [join(import.meta.dirname, '../src/cli.ts'), ...args], {
       cwd: home,
-      env: { PATH: process.env.PATH, HOME: home, TMPDIR: home, TZ: 'UTC', XDG_CACHE_HOME: join(home, 'cache'), XDG_CONFIG_HOME: join(home, 'config'), UMBRACO_BASE_URL: site.origin, UMBRACO_CLIENT_ID: 'umbraco-back-office-x', UMBRACO_CLIENT_SECRET: 'very-secret' },
+      env: { PATH: process.env.PATH, HOME: home, TMPDIR: home, TZ: 'UTC', XDG_CACHE_HOME: join(home, 'cache'), XDG_CONFIG_HOME: join(home, 'config'), UMBRACO_BASE_URL: site.origin, UMBRACO_CLIENT_ID: 'umbraco-back-office-x', UMBRACO_CLIENT_SECRET: 'very-secret', ...more.env },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
+    if (more.closed) child.stdout.destroy()
     let out = ''
     let err = ''
     child.stdout.on('data', (d) => (out += d))
