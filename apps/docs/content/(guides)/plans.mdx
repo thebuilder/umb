@@ -1,0 +1,91 @@
+---
+title: See a change first
+description: Every command that changes the site shows a plan, and changes nothing until you say yes.
+sidebar:
+  label: Plans
+seo:
+  image: /og/plans.png
+---
+
+A plan is what a command is about to do: which item, on which site, and what changes. You get one from every command that changes something in Umbraco, and nothing is changed until the plan is accepted.
+
+## In your terminal
+
+You see the plan and answer the question:
+
+```umb title="Terminal"
+$ umb set /articles/harbour-mornings title="Harbour evenings"
+Update document "Harbour mornings" (e0000000-0000-0000-0000-000000000003)
+on local (https://localhost:44300)
+
+values[title].value
+  - "Harbour mornings"
+  + "Harbour evenings"
+
+Do it? [y/N]:
+```
+
+`-` is the value on the site now, and `+` is the new one.
+
+## With an agent
+
+An agent cannot answer a question in a terminal, so the command prints the same plan with an id, and stops:
+
+```umb title="Terminal"
+Nothing is changed yet. To do it, add: --plan 8121d401
+```
+
+The agent reads the plan, and runs the command again with the id:
+
+```umb title="Terminal"
+$ umb set /articles/harbour-mornings title="Harbour evenings" --plan 8121d401
+Saved "Harbour mornings" (e0000000-0000-0000-0000-000000000003). It is a draft until you run: umb publish e0000000-0000-0000-0000-000000000003
+```
+
+The id fits only that command, on that site, with the content as it was. If someone edits the page in between, nothing is changed and the agent has to look at a new plan. With [`umb api`](/any-operation) the id covers only what is sent, so it does not notice such an edit.
+
+:::note
+The CLI cannot know if the agent showed you the plan. If you want to approve each change, tell your agent so. The [access level](/access) decides what it can change at all.
+:::
+
+## What else it shows
+
+A plan also says what follows from the change. For `trash` and `unpublish`, that is what refers to the page and what is below it:
+
+```umb title="Terminal"
+$ umb trash /articles
+Move document "Articles" (e0000000-0000-0000-0000-000000000002) and everything below it to the recycle bin
+on local (https://localhost:44300)
+
+2 items refer to it: Home, Shared teaser
+3 items directly below: Harbour mornings, Forest walks, Evenings at dusk
+Everything below goes along.
+```
+
+For `publish`, it is earlier draft changes that go live too.
+
+## One plan for many changes
+
+[`umb batch`](/changing-content#many-changes-at-once) shows one plan for a whole file of commands, with the line each change comes from:
+
+```umb title="Terminal"
+$ umb batch changes.txt
+2 changes
+on local (https://localhost:44300)
+
+Line 1  Update document "Harbour mornings" (e0000000-0000-0000-0000-000000000003)
+values[title].value
+  - "Harbour mornings"
+  + "Harbour evenings"
+
+Line 2  Update document "Articles" (e0000000-0000-0000-0000-000000000002)
+values[title].value
+  - "Articles"
+  + "All articles"
+
+Nothing is changed yet. To do it: umb batch changes.txt --plan 1c5580ad
+```
+
+## Without a plan
+
+`--yes` makes the change at once, for a script that should not stop. See [Several sites and CI](/sites).

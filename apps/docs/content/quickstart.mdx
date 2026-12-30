@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Install umb, sign in to a site and try it with your agent.
+description: Install Umbraco CLI, sign in to a site and try it with your agent.
 seo:
   image: /og/quickstart.png
 ---
@@ -28,10 +28,16 @@ It asks for the client id and secret, a Delivery API key (optional, for previews
 <Step title="Check it">
 
 ```umb title="Terminal"
-umb status
+$ umb status
+Site          local (https://localhost:44300)
+Umbraco       18.4.0, Development mode
+API user      Agent
+Sections      Content, Library, Media, Settings
+Access        delete
+Delivery API  on, 20 published items
 ```
 
-This shows the site, its Umbraco version, the API user and how far agents may go.
+`Access` is how far agents may go. If something is wrong, `umb doctor` says how to fix it.
 
 </Step>
 <Step title="Use it with your agent">
@@ -50,5 +56,7 @@ npx skills add thebuilder/umbraco-cli
 ## Next
 
 - [Use it with an agent](/agents)
+- [Find and read content](/reading)
+- [See a change first](/plans)
 - [Change content](/changing-content)
 - [Several sites and CI](/sites)

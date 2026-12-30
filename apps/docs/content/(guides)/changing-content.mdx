@@ -5,7 +5,7 @@ seo:
   image: /og/changing-content.png
 ---
 
-In a terminal, every change shows its plan and asks before it goes ahead. Add `--yes` to skip the question.
+In a terminal, every change shows its [plan](/plans) and asks before it goes ahead. Add `--yes` to skip the question.
 
 ## Values
 
@@ -25,21 +25,30 @@ Only the values you name change. The first argument is an id, an address copied 
 | `image=<media id>` | A media or content picker, with a comma between several ids |
 | `tags:=@tags.json` | JSON from a file |
 
-`umb schema article.image` shows the format a property's value takes. A value that does not fit, or that picks something that does not exist, is refused. After saving, `umb` reads the item back and stops before publishing if Umbraco left a value out.
+`umb schema article.image` shows the format a property's value takes. A value that does not fit, or that picks something that does not exist, is refused. After saving, the CLI reads the item back and stops before publishing if Umbraco left a value out.
 
 ## Blocks
 
-`umb block` works on a block list, a block grid, a single block and the blocks in rich text:
+`umb block` works on a block list, a block grid, a single block and the blocks in rich text. Start with a list of what is there:
 
 ```umb title="Terminal"
-umb block list /blocks sections
+$ umb block list /blocks sections
+1  heroBlock  Blocks all the way down  e2000000-0000-0000-0000-00000000002a
+2  featureListBlock  A block list inside a block  items: 3 blocks  e2000000-0000-0000-0000-00000000002e
+3  calloutBlock  This page  e2000000-0000-0000-0000-00000000002f
+It takes: heroBlock, featureListBlock, calloutBlock, galleryBlock
+```
+
+`/blocks` is the page and `sections` the property. Then change them:
+
+```umb title="Terminal"
 umb block add /blocks sections heroBlock heading="Hello" --before 1
 umb block set /blocks sections 2 heading="New heading"
 umb block move /blocks sections 3 --after 1
 umb block remove /blocks sections 3
 ```
 
-A block goes by its number in the list, or by its key. A new block goes last unless you say where.
+A block goes by its number in the list, or by its key, which is the id at the end of the line. The numbers change when you add, move or remove a block. A new block goes last unless you say where.
 
 In a grid, name the block and its area: `--in 1.left`. For a list inside a block, name the way to it: `sections.2.items`. Write a block's settings as `settings.alias=value`.
 
@@ -73,18 +82,26 @@ trash <id>
 umb batch changes.txt
 ```
 
-`umb` shows one plan for all the lines. When one of them cannot run, nothing is changed. The commands can also come from stdin with `umb batch -`, or as one quoted argument.
+You get one plan for all the lines. When one of them cannot run, nothing is changed. The commands can also come from stdin with `umb batch -`, or as one quoted argument.
 
-If something changed since the plan, nothing is done: make the plan again. The changes are made one at a time. If one fails, or somebody changes its content during the run, `umb` stops there and says how to go on.
+If something changed since the plan, nothing is done: make the plan again. The changes are made one at a time. If one fails, or somebody changes its content during the run, the CLI stops there and says how to go on.
 
 Put what belongs to one item in one line. A line cannot use an item that an earlier line creates, or one that another line trashes. Publish a parent before the pages below it.
 
 ## History
 
 ```umb title="Terminal"
-umb history /articles/first          # the versions, and what each one changed
-umb history /articles/first 3        # one of them
-umb rollback /articles/first 3
+$ umb history /articles/harbour-mornings
+1  2026-12-29 09:12  Anna  draft  changed summary  e5000000-0000-0000-0000-000000000003
+2  2026-12-28 08:12  Anna  live   changed title    e5000000-0000-0000-0000-000000000002
+3  2026-12-27 07:12  Anna         the oldest one   e5000000-0000-0000-0000-000000000001
+```
+
+The newest is number 1. Add a number to see what that version changed, or go back to it:
+
+```umb title="Terminal"
+umb history /articles/harbour-mornings 2
+umb rollback /articles/harbour-mornings 2
 ```
 
 `rollback` puts the earlier content in the draft. Add `--publish` to make it live too. On a page with several languages, name one with `--culture`. Values that all languages share go back with it, and the plan says which.
@@ -100,7 +117,7 @@ umb publish <id>                    # create prints the id
 umb trash /articles/first
 ```
 
-The plan for `trash` and `unpublish` names the items that refer to the page and the pages below it, which go too. After `trash`, `umb` prints the command that puts the page back.
+The plan for `trash` and `unpublish` names the items that refer to the page and the pages below it, which go too. After `trash`, the CLI prints the command that puts the page back.
 
 `umb open <id or path>` opens an item in the backoffice, or with `--published` as visitors see it.
 
