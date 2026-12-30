@@ -17,25 +17,11 @@ It tells the agent to read the content model with `umb schema` first, and to loo
 
 ## How a change is made
 
-An agent's shell is usually no terminal, so a command that writes prints the plan and stops:
+A command that changes something shows a [plan](/plans) and stops. The agent reads it, and runs the command again with the plan's id to make the change. If someone edited the page in between, `umb set` changes nothing.
 
-```umb title="Terminal"
-$ umb set /articles/harbour-mornings title="Harbour evenings"
-Update document "Harbour mornings" (e0000000-0000-0000-0000-000000000003)
-on local (https://localhost:44300)
-
-values[title].value
-  - "Harbour mornings"
-  + "Harbour evenings"
-
-Nothing is changed yet. To do it, add: --plan baa97e3c
-```
-
-The agent runs it again with that id. If someone edited the page in between, the id no longer fits and nothing is changed.
+For many changes, an agent can prepare them all and send them with [`umb batch`](/changing-content#many-changes-at-once). They get one plan.
 
 :::note
-For many changes, an agent can prepare them all and send them with [`umb batch`](/changing-content#many-changes-at-once). You approve one plan.
-
 For pages, `set` and `create` save a draft. Visitors see nothing until `--publish` or `umb publish`. Media and types have no draft, so a change to them counts at once.
 :::
 
