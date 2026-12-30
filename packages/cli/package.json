@@ -1,7 +1,7 @@
 {
   "name": "@thebuilder/umb",
   "version": "0.6.0",
-  "description": "A CLI for Umbraco. Read and change a site through the Management and Delivery APIs, for coding agents and for people.",
+  "description": "CLI for Umbraco. Read and change a site through the Management and Delivery APIs, for coding agents and for people.",
   "keywords": [
     "umbraco",
     "cli",
