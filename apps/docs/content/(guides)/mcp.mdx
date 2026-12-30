@@ -28,7 +28,9 @@ In short: use `umb` when your agent can run commands and you want to see each ch
 
 ## A batch change, both ways
 
-Say you ask for a new title on 20 pages. With MCP tools, the model normally takes a step for each page. Those steps take the time, not the requests to Umbraco:
+Say you ask for a new title on 20 pages, and the agent has found them. What takes the time is each step where the model has to think, not the requests to Umbraco.
+
+With MCP tools, that is normally one step for each page, so 20 steps:
 
 ```mermaid
 ---
@@ -40,16 +42,22 @@ sequenceDiagram
     participant A as Agent
     participant M as MCP server
     participant U as Umbraco
-    loop 20 times
-        Note over A: Pick the next call
-        A->>M: Call the update tool
-        M->>U: Read and save
-        U-->>M: Saved
-        M-->>A: Result
-    end
+    Note over A: Step 1
+    A->>M: Update page 1
+    M->>U: Save
+    M-->>A: Result
+    Note over A: Step 2
+    A->>M: Update page 2
+    M->>U: Save
+    M-->>A: Result
+    Note over A,U: The same for pages 3 to 19
+    Note over A: Step 20
+    A->>M: Update page 20
+    M->>U: Save
+    M-->>A: Result
 ```
 
-With `umb batch`, it writes all the changes once it has found the pages, and then makes two calls, one for the plan and one to run it:
+With `umb batch`, it is two steps, one to write the changes and one to check the plan:
 
 ```mermaid
 ---
@@ -61,16 +69,13 @@ sequenceDiagram
     participant A as Agent
     participant C as umb
     participant U as Umbraco
-    Note over A: Write 20 changes
-    A->>C: umb batch, 20 lines
-    C->>U: Read the pages
+    Note over A: Step 1
+    A->>C: All 20 changes
+    C->>U: Read 20 pages
     C-->>A: One plan
-    Note over A: Check the plan
+    Note over A: Step 2
     A->>C: Run the plan
-    C->>U: Read them again
-    loop 20 times
-        C->>U: Check and save
-    end
+    C->>U: Save 20 pages
     C-->>A: One result
 ```
 
