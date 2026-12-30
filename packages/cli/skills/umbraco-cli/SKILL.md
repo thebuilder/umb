@@ -47,8 +47,8 @@ If umb.json lists several sites, name one with `--site <name>` on every command.
 1. Run the command. It prints a plan with the difference and changes nothing. `--json` gives
    the plan and the result as JSON, with `applied` and the `plan` id.
 2. Read the plan. Check the site it names, and that only what you meant to change is listed.
-3. Run it again with `--plan <id>`. If the content changed in between, it stops. `umb api` cannot see that, because its
-   plan covers only what you send. Read the item again just before you replace it.
+3. Run it again with `--plan <id>`. If the content changed in between, it stops. With `umb api` that works only
+   when the address it changes can be read too, so otherwise look again just before you run it.
 
 ```bash
 umb set /articles/first title="New title" summary=@summary.txt
@@ -66,6 +66,23 @@ the pages below. Publishing takes the whole draft, and `umb publish` every langu
 the plan lists earlier draft changes that go live too, ask before you go on. `umb trash` prints the command that
 puts the item back, and `umb unpublish` takes it offline without moving it.
 
+### Many changes
+
+Prepare them all and send them as one batch, instead of a command for each. Every line is a command without `umb`:
+
+```bash
+umb batch - <<'END'                # or a file: umb batch changes.txt
+set <id> title="New title" --publish
+create article --parent /articles/ --name "Third" title="It's here"
+block add <id> sections heroBlock heading="Hello"
+trash <id>
+END
+```
+
+When a line cannot run, nothing is changed. Otherwise it prints one plan with a short command that runs it. Put what
+belongs to one item in one line, publish a parent before the pages below it, and use what a line creates in the next
+batch. If a change fails, it stops there and prints how to go on. A long plan goes to a file: read it before you run it.
+
 ## Blocks
 
 Use `umb block` for a block list, a block grid and blocks in rich text. Don't write their JSON yourself.
@@ -76,33 +93,46 @@ umb block add <id> sections heroBlock heading="Hello" --before 1  # or --after 2
 umb block set <id> sections 2 heading="Changed" settings.colour=red
 umb block move <id> sections 3 --before 1
 umb block remove <id> sections 3
+umb block share <id> sections 2 --name "Call us"   # to the library, on Umbraco 19
+umb block add <id> sections <library id>                         # show a library item
+umb block unshare <id> sections 2                                # a copy of its own
 ```
+
+`list` says which blocks are from the library. Their content is not on the page: `umb set <library id>` changes it on
+every page that shows it, so ask first when the person spoke of one page. `umb tree --kind element` shows the library, from
+Umbraco 18 on.
 
 Numbers change when blocks are added, moved or removed, so list them again or use the key. `sections.2.items` is
 the list inside block 2. `umb move <id> <parent>` and `umb copy <id> <parent>` do the same for whole pages.
+
+## History
+
+`umb history <id>` lists the versions of a page and what each one changed, and `umb history <id> 3` shows one.
+`umb rollback <id> 3` puts it back as a draft, or live with `--publish`. With several languages add `--culture`. Values
+that all languages share go back too, and the plan names them.
 
 ## Types
 
 `umb get document-type article` shows a type and `umb set` changes it. Both take any resource with an id, such as
 data-type, template or dictionary.
 
-To add a property, give its alias, name, data type and group. `umb find <name> --kind data-type` or
-`umb tree --kind data-type` has the data type's id, and `umb get document-type article --pick containers` lists the
-groups.
+Use `umb type` to make types and properties. Name a data type as the backoffice does, or by id: `umb find <name>
+--kind data-type` finds one. Aliases become names, so `heroImage` is "Hero image".
 
 ```bash
-umb set document-type article --add 'properties:={"alias":"byline","name":"Byline","dataType":{"id":"<id>"},"container":{"id":"<id>"}}'
+umb type create event heading=Textstring date="Date Picker" --required heading   # --element for blocks, --at-root
+umb type add article byline=Textstring --group Author    # --tab too. A new name makes a new one
+umb type allow home event                                # events can be created below home
 ```
 
-To create a type, copy one like it. Save `umb get document-type <alias> --all` to a file, change the alias and
-name, and leave out the type's own id. Give every group and property a new id, also where a property names its
-group. Then run `umb api PostDocumentType --body @type.json` and check it with `umb schema <alias>`. A group without
-properties is not saved, so add a group and its first property in one `umb set`, with `--add` twice.
+A new element type is a block once a block list or grid data type takes it. Check the result with `umb schema <alias>`.
 
 ## Rules
 
 - Neither `--yes` nor `--plan` is permission. Only make changes the person asked for. Ask before you publish, unpublish,
   move, trash, delete, or change media, a type or an alias on a site that is not local.
+- Exit code 4 means the site did not answer. A change may still have been made, so look with `umb get` before you try
+  again.
 - Exit code 5 means the access level forbids it. Tell the person what you wanted to do. Don't work around
   it with `umb access`, `UMBRACO_ACCESS`, curl or the credentials file.
 - Removing a property or a type deletes its content on every page.

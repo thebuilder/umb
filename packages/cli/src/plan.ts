@@ -15,8 +15,20 @@ export interface Plan {
   details?: string[]
   /** What the fingerprint covers, when the request holds something random such as a new id. */
   fingerprint?: unknown
+  /** The part of the fingerprint that is about the item itself, when the rest is about others. Another change in a batch can change those. */
+  own?: unknown
+  /** The item it changes, when the path does not say so. */
+  item?: string
+  /** The items it starts or stops pointing at. Without it, the ones in the request. */
+  uses?: string[]
+  /** What goes along with it, such as the pages below: their ids, and how many there are in all. */
+  along?: { ids: string[]; total: number }
+  /** The lines in the details that nobody should miss, also when the rest is too long to show. */
+  warnings?: string[]
   /** Runs once the write is accepted, just before it, for something the request needs such as an uploaded file. */
   prepare?: () => Promise<unknown>
+  /** Takes back what `prepare` made when the write fails. */
+  undo?: () => Promise<unknown>
 }
 
 export interface WriteOptions {
@@ -27,19 +39,25 @@ export interface WriteOptions {
   json?: boolean
   /** For a program that draws the screen itself, such as umb browse: it gets the plan with its id, and nothing is printed. */
   show?: (plan: Plan, id: string) => void
+  /** For a batch: whether to go ahead with this change. Nothing is printed or asked, and the result goes to `result`. */
+  decide?: (plan: Plan, ids: { id: string; own: string }) => boolean
+  result?: (result: Result) => void
 }
 
 /** The plan somebody agreed to is not what would happen now. */
 export class PlanChanged extends CliError {}
 
+export type Result = { applied: boolean; message: string; [more: string]: unknown }
+
 /** Prints how a write ended, unless another program shows it. */
 export const say = (options: WriteOptions, message: string, result: { applied: boolean; [more: string]: unknown } = { applied: true }) => {
-  if (!options.show) console.log(options.json ? JSON.stringify({ ...result, message }) : message)
+  if (options.result) options.result({ ...result, message })
+  else if (!options.show) console.log(options.json ? JSON.stringify({ ...result, message }) : message)
 }
 
-const fingerprint = (client: Client, plan: Plan) =>
+const fingerprint = (client: Client, plan: Plan, covers = plan.fingerprint) =>
   createHash('sha256')
-    .update(JSON.stringify([client.site.origin, plan.method, plan.path, plan.fingerprint ?? [plan.options?.query, plan.options?.json]]))
+    .update(JSON.stringify([client.site.origin, plan.method, plan.path, covers ?? [plan.options?.query, plan.options?.json]]))
     .digest('hex')
     .slice(0, 8)
 
@@ -52,8 +70,14 @@ export async function apply(client: Client, plan: Plan, options: WriteOptions): 
   const id = fingerprint(client, plan)
   const send = async () => {
     await plan.prepare?.()
-    return client.request(plan.method, plan.path, plan.options)
+    try {
+      return await client.request(plan.method, plan.path, plan.options)
+    } catch (error) {
+      await plan.undo?.()
+      throw error
+    }
   }
+  if (options.decide) return options.decide(plan, { id, own: fingerprint(client, plan, plan.own ?? plan.fingerprint) }) ? send() : undefined
   if (options.plan !== undefined && options.plan !== id) {
     throw new PlanChanged(`The plan is now ${id}, not ${options.plan}. The content or the command is not the same as in that plan. Run it without --plan and look again.`)
   }

@@ -7,8 +7,8 @@ import { fit } from '../../../packages/cli/src/style.ts'
 const width = 88
 
 const groups = {
-  'Look around': ['status', 'schema', 'find', 'tree', 'get', 'browse', 'open'],
-  'Change content': ['set', 'create', 'block', 'publish', 'unpublish', 'move', 'copy', 'trash', 'upload'],
+  'Look around': ['status', 'schema', 'find', 'tree', 'get', 'history', 'browse', 'open'],
+  'Change content': ['set', 'create', 'block', 'type', 'publish', 'unpublish', 'move', 'copy', 'rollback', 'trash', 'upload', 'batch'],
   'Everything else': ['delivery', 'api'],
   'Set up': ['login', 'use', 'access', 'logout', 'doctor', 'skill'],
 }

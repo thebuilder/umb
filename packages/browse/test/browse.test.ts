@@ -48,6 +48,8 @@ let broken = ''
 /** What signing in to another site waits for, and fails with. */
 let gate: Promise<void> | undefined
 let refuse = ''
+/** What a list of children waits for. */
+let hold: Promise<void> | undefined
 /** What was sent in a PUT, by path. */
 let sent: { path: string; body: any }[] = []
 const types: Record<string, { editorAlias: string; values?: any[] }> = {
@@ -78,6 +80,11 @@ function answer(url: URL, method = 'GET', body?: any): [number, unknown?] {
     const all = Object.keys(documents).filter((k) => k !== form && documents[k]!.parent === (url.searchParams.get('parentId') ?? undefined))
     const skip = Number(url.searchParams.get('skip'))
     return [200, { total: all.length, items: all.slice(skip, skip + Number(url.searchParams.get('take'))).map(treeItem) }]
+  }
+  if (path === 'tree/document/siblings') {
+    const target = url.searchParams.get('target')!
+    const all = Object.keys(documents).filter((k) => k !== form && documents[k]!.parent === documents[target]!.parent)
+    return [200, { totalBefore: all.indexOf(target), totalAfter: all.length - all.indexOf(target) - 1, items: [treeItem(target)] }]
   }
   if (path === 'tree/document/ancestors') {
     const line: string[] = []
@@ -130,6 +137,7 @@ before(async () => {
     for await (const chunk of request) body += chunk
     const url = new URL(request.url!, 'http://site')
     requests.push(`${request.method} ${url.pathname}${url.search}`)
+    if (url.pathname.endsWith('/tree/document/children')) await hold
     const [status, data] = answer(url, request.method, /json/.test(request.headers['content-type'] ?? '') && body ? JSON.parse(body) : undefined)
     response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data))
   })
@@ -140,7 +148,7 @@ after(() => server.close())
 beforeEach(() => {
   requests = []
   broken = refuse = ''
-  gate = undefined
+  gate = hold = undefined
   sent = []
   documents[about]!.values[0].value = 'About us'
   documents[about]!.variants[0].state = 'Published'
@@ -166,8 +174,11 @@ async function open(size: { columns?: number; rows?: number } = {}, access: 'rea
   const browser = createBrowser(new Site(client, await loadCatalog(client)), { title: 'test', open: async (url) => opened.push(url) > 0, copy: () => false, exit: () => opened.push('exit'), redraw: () => app.frame.redraw(), sites: () => sites, connect })
   const app = createTestApp({ ...browser, columns: 100, rows: 40, ...size })
   const settle = async () => {
-    await browser.idle()
-    app.settle()
+    // What comes on screen can ask for more.
+    for (let i = 0; i < 4; i++) {
+      await browser.idle()
+      app.settle()
+    }
   }
   const screen = () => app.screen().join('\n')
   await settle()
@@ -261,15 +272,64 @@ test('follows a link, opens the tree down to it past the first hundred, and goes
   assert.match(await app.press('backspace'), /Fish & chips/)
 })
 
-test('a long list loads the rest on request', async () => {
+/** Which parts of the stories were read. */
+const parts = () => requests.filter((r) => r.includes('/tree/document/children') && r.includes(news)).map((r) => Number(/skip=(\d+)/.exec(r)![1]))
+
+test('a long list has its full length at once, and reads the part that comes on screen', async () => {
   const app = await open()
-  await app.press('down', 'down', 'right', 'end')
-  assert.doesNotMatch(app.screen(), /Story 249/)
-  await app.press('up')
-  assert.match(app.marked(), /50 more/)
-  await app.press('enter', 'end')
+  await app.press('down', 'down', 'right')
+  assert.deepEqual(parts(), [0])
+  // 150 stories, then Contact.
+  await app.press('end')
+  assert.match(app.marked(), /Contact/)
   assert.match(app.screen(), /Story 249/)
-  assert.doesNotMatch(app.screen(), /more/)
+  assert.deepEqual(parts(), [0, 100])
+  await app.press('up')
+  assert.match(app.screen(), /title +Title 249/)
+  await app.press('home', 'pagedown', 'pagedown')
+  assert.match(app.screen(), /title +Title 169/)
+  assert.deepEqual(parts(), [0, 100, 50])
+})
+
+test('holding an arrow through a long list reads the part where it stops, and not those it passes', async () => {
+  const app = await open()
+  await app.press('down', 'down', 'right', 'right')
+  await app.press('left')
+  await app.hold('pagedown', 4)
+  assert.match(app.screen(), /title +Title 243/)
+  assert.deepEqual(parts(), [0, 100])
+})
+
+test('a link deep into a long list reads only the part it is in', async () => {
+  const app = await open()
+  await app.press('right', 'down', 'down', 'down', 'down', 'down', 'enter')
+  assert.match(app.screen(), /Story 214[^]*Story 249/)
+  assert.deepEqual(parts(), [0, 100])
+})
+
+test('an open item keeps its place on screen when the list above it is read', async () => {
+  const app = await open()
+  let release = () => {}
+  await app.press('down', 'down')
+  hold = new Promise((resolve) => (release = resolve))
+  app.meanwhile('right', 'down', 'down')
+  assert.match(app.marked(), /Contact/)
+  release()
+  await app.press('c')
+  assert.match(app.marked(), /Contact/)
+})
+
+test('a part that cannot be read says so once, and enter tries again', async () => {
+  const app = await open()
+  await app.press('down', 'down', 'right')
+  broken = 'tree/document/children'
+  await app.press('end', 'up')
+  assert.match(app.marked(), /Not read\. Enter tries again\./)
+  assert.deepEqual(parts(), [0, 100])
+  broken = ''
+  await app.press('enter')
+  assert.match(app.marked(), /Story 249/)
+  assert.match(app.screen(), /title +Title 249/)
 })
 
 test('searches content and media, and goes to a result in another tree', async () => {

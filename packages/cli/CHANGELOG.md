@@ -1,5 +1,18 @@
 # @thebuilder/umbraco-cli
 
+## 0.4.0
+
+### Minor Changes
+
+- 65eed88: `umb batch` makes many changes with one plan. Each line of a file, of stdin or of the argument is an ordinary command. It checks every line before the first change, does not overwrite what somebody else changed in the meantime, and can go on from the line where it stopped.
+  
+  `umb set` and `umb rollback` with `--publish` publish a draft that has the asked content already, and the plan of `umb api` notices when somebody else changed what it replaces.
+- a7d19e1: Three additions:
+  
+  - `umb block` works with library items on Umbraco 19. `add` takes a library item, `share` moves a block to the library and `unshare` takes it out again. `umb block list` shows blocks from the library, which it left out before.
+  - `umb type create`, `umb type add` and `umb type allow` make document types and properties from names, without ids or JSON.
+  - `umb history` shows the versions of a page and what each one changed, and `umb rollback` goes back to one.
+
 ## 0.3.1
 
 ### Patch Changes

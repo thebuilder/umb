@@ -8,6 +8,7 @@ Read
   tree [id]              the content tree
   get <id or path>       one item, or a type
   delivery [path]        what the frontend gets
+  history <id>           a page's older versions
   browse                 look around on one screen
   open [id or path]      show it in your browser
 
@@ -15,12 +16,15 @@ Write
   set <id> alias=value   change an item, or a type
   create <type>          add an item
   block <action> <id>    blocks on a page
+  type <action> <type>   make types and properties
   publish <id>           make the draft live
   unpublish <id>         take it offline
   move <id> <parent>     put it somewhere else
   copy <id> <parent>     copy it
+  rollback <id> <n>      go back to a version
   trash <id>             move to the recycle bin
   upload <file>          add a media item
+  batch <file>           many changes, one plan
 
 Any other operation
   api [words]            search what the site has
@@ -37,6 +41,9 @@ Set up
 Add --site <name> for another site, and --json for
 JSON. "umb help <command>" has the options.
 https://umbraco-cli.thebuilder.dk`
+
+/** The commands that a line of "umb batch" can be. */
+export const inBatch = ['set', 'create', 'block', 'publish', 'unpublish', 'move', 'copy', 'trash', 'upload', 'rollback', 'type', 'api']
 
 const values = `Values
   title=Hello            text
@@ -155,10 +162,12 @@ ${values}
 
 ${writes}`,
   block: `umb block list <id or path> <property>
-umb block add <id or path> <property> <type> alias=value ... [--before <block> | --after <block> | --in <block>.<area>]
+umb block add <id or path> <property> <type or library id> alias=value ... [--before <block> | --after <block> | --in <block>.<area>]
 umb block set <id or path> <property> <block> alias=value ...
 umb block move <id or path> <property> <block> --before <block> | --after <block> | --in <block>.<area>
 umb block remove <id or path> <property> <block>
+umb block share <id or path> <property> <block> --name <name> [--parent <folder id>]
+umb block unshare <id or path> <property> <block>
 
 Works on a block list, a block grid, a single block and the blocks in rich text. <block> is its number in the
 list, or its key. A new block goes last. Write settings as settings.alias=value.
@@ -168,11 +177,65 @@ list, or its key. A new block goes last. Write settings as settings.alias=value.
   umb block add /blocks grid heroBlock heading="Left side" --in 1.left
   umb block add /blocks sections.2.items teaserBlock heading="A list inside block 2"
 
+On Umbraco 19 a block can show an item from the library, the same one on many pages. "add" with the item's id shows
+it. "share" moves the content of a block to the library and shows it from there. "unshare" gives the block a copy of
+its own. "umb set <library id>" changes the item for every page.
+
+  umb block share /blocks sections 2 --name "Call us"
+  umb block add /articles/first sections <library id>
+
 ${values}
 
 ${writes}
   --publish      publish the page afterwards
   --culture      the language, on a page that has several`,
+  type: `umb type create <alias> alias=<data type> ... [--name <name>] [--icon <icon>] [--parent <folder id>]
+                [--element] [--library] [--at-root]
+umb type add <type> alias=<data type> ... [--tab <name>] [--group <name>]
+umb type allow <parent type> <type> ...
+
+"create" makes a document type, "add" gives a type more properties, and "allow" lets pages of one type be created
+below another. Name a data type as the backoffice does, or by id. "umb tree --kind data-type" lists them.
+
+  umb type create event heading=Textstring date="Date Picker" --required heading
+  umb type add article byline=Textstring --group Author
+  umb type allow home event
+
+  --tab, --group         where the new properties go. A new name makes a new one
+  --required a,b         these new properties must have a value
+  --per-culture a,b      these new properties vary by culture, and so does a new type
+  --element              a type for blocks
+  --library              its content can be in the library, on Umbraco 18 and later
+  --at-root              its pages can be at the top of the tree
+${writes}`,
+  batch: `umb batch <file, text or -> [--from <line>]
+
+Many changes with one plan. Each line is a command as you would run it, without "umb":
+${inBatch.join(', ')}.
+
+  umb batch changes.txt
+
+With this in changes.txt:
+
+  set /articles/first title="New title" --publish
+  create article --parent /articles/ --name "Third" title="Third"
+  trash <id>
+
+"umb batch -" reads the lines from stdin, and one quoted argument can hold them too. Both are saved to a file, so the
+command that runs the plan is short.
+
+When a line cannot run, nothing is changed. Each line is planned from the site as it is now. So put what belongs to one
+item in one line, use what a line creates in the next batch, and publish a parent before the pages below it.
+
+If something changed since the plan, nothing is done: make the plan again. If a line fails or its content changes during
+the run, it stops there and says how to go on.
+
+Quotes work as in a shell, and nothing else does: no variables, no pipes. Put a Windows path in quotes. A line can also
+be JSON, such as ["set", "<id>", "title=It's \\"new\\""]. # starts a comment on a line of its own. A file in
+alias=@file is read from the folder you are in.
+
+${writes}
+  --from <line>  leave out the lines before this one`,
   move: `umb move <id or path> <new parent or root>
 
 Moves a page, a media item or a library element, with everything below it.
@@ -190,6 +253,22 @@ ${writes}`,
 
 Takes it offline, and everything below it. The plan shows what refers to it.
 ${writes}`,
+  history: `umb history <id or path> [version] [--culture da-DK] [--take 10]
+
+The versions of a page or a library element, the newest first, and what each one changed. With a number or an id it
+shows that version. On a page with several languages each one has its own history, so name one.
+
+  umb history /articles/first
+  umb history /articles/first 3
+${output}`,
+  rollback: `umb rollback <id or path> <version> [--culture da-DK] [--publish]
+
+Puts the content of an earlier version in the draft. "umb history" has the numbers. The plan shows what changes,
+also the values that all languages share, which go back too.
+
+  umb rollback /articles/first 3
+${writes}
+  --publish      publish it afterwards`,
   trash: `umb trash <id or path>
 
 Moves it and everything below it to the recycle bin. The plan shows what refers to it.

@@ -63,6 +63,20 @@ In a terminal the output has colours, columns and a pager. Elsewhere it is compa
 
 `umb help` lists the commands and `umb help set` explains one.
 
+Many changes can go in one file, with one plan for all of them:
+
+```bash
+umb batch changes.txt
+```
+
+```
+set /articles/harbour-mornings title="Harbour evenings" --publish
+create article --parent /articles/ --name "Third" title="Third"
+trash /articles/first
+```
+
+When one line cannot run, nothing is changed. The lines can also come from stdin, with `umb batch -`.
+
 For blocks there is `umb block`, which keeps the parts of a block value in step:
 
 ```bash
@@ -70,9 +84,21 @@ umb block list /blocks sections
 umb block add /blocks sections heroBlock heading="Hello" --before 1
 ```
 
+On Umbraco 19 it also puts blocks in the library, and shows library items on other pages.
+
+`umb history` lists the versions of a page and what each one changed. `umb rollback` goes back to one:
+
+```bash
+umb history /articles/first
+umb rollback /articles/first 3
+```
+
 ## Types and everything else with an id
 
 ```bash
+umb type create event heading=Textstring date="Date Picker" --required heading
+umb type add article byline=Textstring --group Author
+umb type allow home event
 umb get document-type article
 umb set document-type article 'properties[alias=title].name=Heading'
 ```

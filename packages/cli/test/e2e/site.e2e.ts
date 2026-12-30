@@ -80,6 +80,72 @@ test('visitors see blocks that were added and removed on a copy of a page', { sk
   umb('trash', page, '--yes')
 })
 
+test('a page goes back to an earlier version, for visitors too', () => {
+  const page = newId(umb('create', 'article', '--parent', parent, '--name', 'CLI history', 'title=First', '--publish', '--yes'))
+  umb('set', page, 'title=Second', '--publish', '--yes')
+  const versions = data('history', page, '--json')
+  assert.deepEqual(versions.map((v: any) => [v.version, v.live]), [[1, true], [2, false]])
+  assert.ok(versions[0].changed.includes('title'))
+  umb('rollback', page, '2', '--yes')
+  assert.equal(data('get', page).values.title, 'First')
+  assert.equal(data('delivery', page).properties.title, 'Second')
+  umb('publish', page, '--yes')
+  assert.equal(data('delivery', page).properties.title, 'First')
+  umb('trash', page, '--yes')
+})
+
+test('a type made from names takes content', () => {
+  const alias = `cliType${Date.now()}`
+  const text = data('api', 'GetTreeDataTypeRoot', 'take=200').items.find((i: any) => i.name === 'Textstring').name
+  const id = newId(umb('type', 'create', alias, `heading=${text}`, '--at-root', '--required', 'heading', '--yes'))
+  umb('type', 'add', alias, `byline=${text}`, '--group', 'Author', '--yes')
+  umb('type', 'allow', alias, 'article', '--yes')
+  const page = newId(umb('create', alias, '--parent', 'root', '--name', 'CLI type', 'heading=Hello', 'byline=Someone', '--publish', '--yes'))
+  assert.deepEqual(data('get', page).values, { heading: 'Hello', byline: 'Someone' })
+  assert.equal(data('get', page).state, 'Published')
+  const below = newId(umb('create', 'article', '--parent', page, '--name', 'Below', '--yes'))
+  assert.equal(data('get', below).state, 'Draft')
+  umb('trash', page, '--yes')
+  umb('api', 'DeleteRecycleBinDocumentById', `id=${page}`, '--yes')
+  umb('api', 'DeleteDocumentTypeById', `id=${id}`, '--yes')
+})
+
+test('visitors see a library item in a block, and what changes in it', { skip: refused('get', '/blocks').status !== 0 && 'the site has no page at /blocks' }, () => {
+  const page = newId(umb('copy', '/blocks', '/', '--yes').split('draft')[1]!)
+  const share = ['block', 'share', page, 'sections', '1', '--name', 'CLI shared', '--yes']
+  if (Number.parseInt(data('status', '--json').umbraco, 10) < 19) {
+    assert.match(refused(...share).stderr, /from Umbraco 19 on/)
+  } else {
+    const allowed = data('get', 'document-type', 'heroBlock').allowedInLibrary
+    umb('set', 'document-type', 'heroBlock', 'allowedInLibrary:=true', '--yes')
+    umb('block', 'add', page, 'sections', 'heroBlock', 'heading=Shared', '--before', '1', '--publish', '--yes')
+    umb(...share, '--publish')
+    const item = data('block', 'list', page, 'sections', '--json')[0].library.id
+    const first = () => data('delivery', page).properties.sections.items[0].content.properties.heading
+    assert.equal(first(), 'Shared')
+    umb('set', item, 'heading=Changed', '--publish', '--yes')
+    assert.equal(first(), 'Changed')
+    umb('block', 'unshare', page, 'sections', '1', '--publish', '--yes')
+    umb('trash', item, '--yes')
+    assert.equal(first(), 'Changed')
+    umb('set', 'document-type', 'heroBlock', `allowedInLibrary:=${allowed}`, '--yes')
+  }
+  umb('trash', page, '--yes')
+})
+
+test('a batch makes, changes and trashes pages with one plan', () => {
+  const names = ['One', 'Two', 'Three']
+  const make = names.map((name) => `create article --parent ${parent} --name "CLI ${name}" title='${name}'`).join('\n')
+  const command = /To do it: umb (batch \S+ --plan \w+)/.exec(umb('batch', make))![1]!
+  const ids = JSON.parse(umb(...command.split(' '), '--json')).results.map((r: any) => r.id)
+  assert.deepEqual(ids.map((id: string) => data('get', id).values.title), names)
+  const change = (lines: string[]) => execFileSync(process.execPath, [cli, 'batch', '-', '--yes'], { env, encoding: 'utf8', input: lines.join('\n') })
+  assert.match(change(ids.map((id: string, i: number) => `set ${id} title="New ${i}" --publish`)), /3 changes done/)
+  assert.deepEqual(ids.map((id: string) => data('delivery', id).properties.title), ['New 0', 'New 1', 'New 2'])
+  change(ids.map((id: string) => `trash ${id}`))
+  assert.deepEqual(ids.map((id: string) => data('get', id).isTrashed), [true, true, true])
+})
+
 test('every type and data type survives an edit unchanged, apart from the edit', () => {
   for (const resource of ['document-type', 'data-type', 'media-type']) {
     const ids: string[] = data('api', `GetTree${resource.replace(/(^|-)(\w)/g, (_, __, c) => c.toUpperCase())}Root`, 'take=200').items.filter((i: any) => !i.isFolder).map((i: any) => i.id)

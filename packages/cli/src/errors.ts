@@ -7,10 +7,13 @@ export class CliError extends Error {
   readonly next?: string[]
   /** Commands that only the person may run. */
   readonly askPerson?: string[]
-  constructor(message: string, exitCode: number = Exit.usage, more: { next?: string[]; askPerson?: string[] } = {}) {
+  /** More fields for the error with --json. */
+  readonly data?: Record<string, unknown>
+  constructor(message: string, exitCode: number = Exit.usage, more: { next?: string[]; askPerson?: string[]; data?: Record<string, unknown> } = {}) {
     super(message)
     this.exitCode = exitCode
     this.next = more.next
     this.askPerson = more.askPerson
+    this.data = more.data
   }
 }
