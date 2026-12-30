@@ -1,6 +1,6 @@
 {
   "name": "@thebuilder/umb-browse",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Browse an Umbraco site in the terminal: the content tree, pages and search.",
   "keywords": [
     "umbraco",
