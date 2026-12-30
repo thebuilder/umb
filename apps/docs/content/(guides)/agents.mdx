@@ -1,16 +1,16 @@
 ---
 title: Use it with an agent
-description: What an agent needs to know, and how a change is approved.
+description: Let a coding agent work with your Umbraco site. It gets a plan for each change before the change is made.
 seo:
   image: /og/agents.png
 ---
 
-An agent can use Umbraco CLI as it is. `umb help` lists the commands, errors say what to do, and `umb skill` prints a short guide for agents.
+An agent can use umb as it is. `umb help` lists the commands, errors say what to do, and `umb skill` prints a short guide for agents.
 
 The same guide is also a skill, if you want your agent to know it from the start:
 
 ```umb title="Terminal"
-npx skills add thebuilder/umbraco-cli
+npx skills add thebuilder/umb
 ```
 
 It tells the agent to read the content model with `umb schema` first, and to look operations up instead of guessing them.

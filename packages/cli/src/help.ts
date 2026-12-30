@@ -40,7 +40,7 @@ Set up
 
 Add --site <name> for another site, and --json for
 JSON. "umb help <command>" has the options.
-https://umbraco-cli.thebuilder.dk`
+https://umb.thebuilder.dk`
 
 /** The commands that a line of "umb batch" can be. */
 export const inBatch = ['set', 'create', 'block', 'publish', 'unpublish', 'move', 'copy', 'trash', 'upload', 'rollback', 'type', 'api']
@@ -321,13 +321,13 @@ ${output}`,
   browse: `umb browse [--site live]
 
 Browse the content tree, pages and media in the terminal, change simple values and publish. It needs
-Node.js 24 and a package of its own: npm install --global @thebuilder/umbraco-browse`,
+Node.js 24 and a package of its own: npm install --global @thebuilder/umb-browse`,
   skill: `umb skill
 
 Prints a guide for agents that fits this version. An agent can also have it as a skill, so it knows the commands
 before it needs them. That is optional:
 
-  npx skills add thebuilder/umbraco-cli`,
+  npx skills add thebuilder/umb`,
 }
 
 export const topics = Object.keys(commands)

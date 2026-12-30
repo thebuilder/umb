@@ -1,7 +1,7 @@
-# Umbraco CLI
+# umb - CLI for Umbraco
 
-Umbraco CLI works with an Umbraco site from the command line: content, media, document types, data types and
-everything else in the Management and Delivery APIs. It works for coding agents and for a person at a terminal.
+umb works with an Umbraco site from the command line: content, media, document types, data types and
+everything else in the Management and Delivery APIs. It is for coding agents and for a person at a terminal.
 
 It needs Node.js 22.21 or later and Umbraco 17, 18 or 19. Nothing is installed in Umbraco.
 
@@ -12,7 +12,7 @@ It needs Node.js 22.21 or later and Umbraco 17, 18 or 19. Nothing is installed i
 2. In your project, sign in:
 
    ```bash
-   npm install --global @thebuilder/umbraco-cli
+   npm install --global @thebuilder/umb
    umb login https://localhost:44300
    ```
 
@@ -21,7 +21,7 @@ It needs Node.js 22.21 or later and Umbraco 17, 18 or 19. Nothing is installed i
 3. If you want, add the skill for your agent:
 
    ```bash
-   npx skills add thebuilder/umbraco-cli
+   npx skills add thebuilder/umb
    ```
 
    With it your agent knows the commands from the start. Without it, it can find its way with `umb help` and
@@ -154,15 +154,15 @@ certificate must be valid, and plain http is refused.
 
 ## Browse
 
-[`@thebuilder/umbraco-browse`](https://www.npmjs.com/package/@thebuilder/umbraco-browse) adds `umb browse`: the
+[`@thebuilder/umb-browse`](https://www.npmjs.com/package/@thebuilder/umb-browse) adds `umb browse`: the
 content tree, pages, search and simple edits on one screen, for a person. It is a package of its own and needs Node.js 24.
 
 ```bash
-npm install --global @thebuilder/umbraco-browse
+npm install --global @thebuilder/umb-browse
 umb browse
 ```
 
 ## Work on it
 
-See the [repository](https://github.com/thebuilder/umbraco-cli#work-on-it). `node scripts/catalog.mjs` rebuilds the
+See the [repository](https://github.com/thebuilder/umb#work-on-it). `node scripts/catalog.mjs` rebuilds the
 bundled API lists when a new Umbraco major comes out.

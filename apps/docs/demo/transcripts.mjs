@@ -11,7 +11,7 @@ import { split } from './line.ts'
 import { createSite, emptyState } from './server.ts'
 import { theme } from './theme.ts'
 
-const cli = fileURLToPath(import.meta.resolve('@thebuilder/umbraco-cli/package.json')).replace(/package\.json$/, 'dist/cli.js')
+const cli = fileURLToPath(import.meta.resolve('@thebuilder/umb/package.json')).replace(/package\.json$/, 'dist/cli.js')
 const terminal = 'data:text/javascript,for (const s of [process.stdin, process.stdout, process.stderr]) s.isTTY = true'
 const escape = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 const styles = { 1: 'font-weight:700', 2: 'opacity:.6', 31: `color:${theme.red}`, 32: `color:${theme.green}`, 33: `color:${theme.yellow}` }

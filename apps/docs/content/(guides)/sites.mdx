@@ -1,6 +1,6 @@
 ---
 title: Several sites and CI
-description: Name your sites in umb.json, or set the site with environment variables.
+description: Name your Umbraco sites in umb.json, or set the site with environment variables.
 seo:
   image: /og/sites.png
 ---
@@ -70,7 +70,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - run: npm install --global @thebuilder/umbraco-cli
+      - run: npm install --global @thebuilder/umb
       - run: umb batch changes.txt --yes
 ```
 

@@ -10,7 +10,7 @@ import { promisify } from 'node:util'
 import { createSite, emptyState } from '../demo/server.ts'
 
 // The real command against the demo's site, so a change to either that breaks the demo shows here.
-const cli = fileURLToPath(import.meta.resolve('@thebuilder/umbraco-cli/package.json')).replace('package.json', 'dist/cli.js')
+const cli = fileURLToPath(import.meta.resolve('@thebuilder/umb/package.json')).replace('package.json', 'dist/cli.js')
 const content = JSON.parse(readFileSync(new URL('../demo/site.json', import.meta.url), 'utf8'))
 const home = mkdtempSync(join(tmpdir(), 'umb-demo-'))
 let state = emptyState()

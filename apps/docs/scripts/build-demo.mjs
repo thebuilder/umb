@@ -21,7 +21,7 @@ await build({
   loader: { '.gz': 'binary', '.md': 'text' },
   define: { global: 'globalThis' },
   alias: {
-    '@thebuilder/umbraco-cli': path('../../../packages/cli/src/index.ts'),
+    '@thebuilder/umb': path('../../../packages/cli/src/index.ts'),
     'node:child_process': node('child_process'),
     'node:crypto': node('crypto'),
     'node:fs': node('fs'),

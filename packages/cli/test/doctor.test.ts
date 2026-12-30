@@ -20,7 +20,7 @@ before(async () => {
   server = http.createServer((request, response) => {
     const path = request.url!.replace('/umbraco/management/api/v1/', '')
     const send = (code: number, data?: unknown) => response.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(data ?? {}))
-    if (/^\/@thebuilder%2fumbraco-cli\/latest$/i.test(path)) {
+    if (/^\/@thebuilder%2fumb\/latest$/i.test(path)) {
       asked++
       return send(200, { version: latest })
     }
@@ -136,7 +136,7 @@ test('a person hears about a new version once a day', async () => {
   assert.doesNotMatch((await umb(['help'], { person: true })).err, /99\.0\.0/)
   await checked()
   const told = await umb(['help'], { person: true })
-  assert.match(told.err, /umb 99\.0\.0 is out.*npm install --global @thebuilder\/umbraco-cli/)
+  assert.match(told.err, /umb 99\.0\.0 is out.*npm install --global @thebuilder\/umb/)
   assert.doesNotMatch((await umb(['help'], { person: true })).err, /99\.0\.0/)
   assert.equal(asked, 1)
 })
@@ -183,18 +183,28 @@ test('it finds a skill from another version, in the project or for the user', as
   // The skill is optional, so nothing is said without one.
   assert.equal((await doctor()).of('Agent skill'), undefined)
   const place = (folder: string, text: string) => {
-    mkdirSync(join(folder, '.agents/skills/umbraco-cli'), { recursive: true })
-    writeFileSync(join(folder, '.agents/skills/umbraco-cli/SKILL.md'), text)
+    mkdirSync(join(folder, '.agents/skills/umb'), { recursive: true })
+    writeFileSync(join(folder, '.agents/skills/umb/SKILL.md'), text)
   }
   // On Windows a checkout has \r\n already.
-  const current = readFileSync(new URL('../skills/umbraco-cli/SKILL.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n')
+  const current = readFileSync(new URL('../skills/umb/SKILL.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n')
   place(home, current.replaceAll('\n', '\r\n'))
   assert.equal((await doctor()).of('Agent skill')!.status, 'ok')
   place(home, current.replace('umb api', 'umb call'))
-  assert.equal((await doctor()).of('Agent skill')!.fix, 'npx skills update umbraco-cli --global')
+  assert.equal((await doctor()).of('Agent skill')!.fix, 'npx skills update umb --global')
   const user = mkdtempSync(join(tmpdir(), 'umb-user-'))
   const { code, of } = await doctor({ env: { HOME: user, USERPROFILE: user } })
   assert.equal(code, 0)
   assert.equal(of('Agent skill')!.status, 'note')
-  assert.equal(of('Agent skill')!.fix, 'npx skills update umbraco-cli')
+  assert.equal(of('Agent skill')!.fix, 'npx skills update umb')
+})
+
+test('it finds the skill under the name it had before', async () => {
+  const user = mkdtempSync(join(tmpdir(), 'umb-user-'))
+  const folder = join(user, '.agents/skills/umbraco-cli')
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, 'SKILL.md'), 'old')
+  const { checks } = JSON.parse((await umb(['doctor', '--json'], { env: { HOME: user, USERPROFILE: user } })).out)
+  const old = checks.find((c: { detail: string }) => c.detail.includes('umbraco-cli'))
+  assert.equal(old.fix, 'npx skills remove umbraco-cli --global && npx skills add thebuilder/umb --global')
 })

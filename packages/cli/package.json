@@ -1,10 +1,13 @@
 {
-  "name": "@thebuilder/umbraco-cli",
-  "version": "0.5.0",
-  "description": "Command line for the Umbraco Management and Delivery APIs, made for coding agents.",
+  "name": "@thebuilder/umb",
+  "version": "0.6.0",
+  "description": "CLI for Umbraco. Read and change a site through the Management and Delivery APIs, for coding agents and for people.",
   "keywords": [
     "umbraco",
+    "umbraco-cms",
+    "umb",
     "cli",
+    "command-line",
     "management-api",
     "delivery-api",
     "agents"
@@ -42,7 +45,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/thebuilder/umbraco-cli.git",
+    "url": "git+https://github.com/thebuilder/umb.git",
     "directory": "packages/cli"
   },
   "publishConfig": {

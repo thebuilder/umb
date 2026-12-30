@@ -1,17 +1,17 @@
-# Umbraco CLI
+# umb - CLI for Umbraco
 
-Work with an Umbraco site from the command line, through its Management and Delivery APIs. For Umbraco 17, 18
-and 19. Nothing is installed in Umbraco.
+Work with an Umbraco site from the command line, through its Management and Delivery APIs. For Umbraco
+17, 18 and 19. Nothing is installed in Umbraco.
 
 | Package | Command | For |
 | --- | --- | --- |
-| [`@thebuilder/umbraco-cli`](packages/cli) | `umb` | Coding agents, scripts and people. Reads and changes anything the APIs can. |
-| [`@thebuilder/umbraco-browse`](packages/browse) | `umb browse` | People. The content tree, pages and search on one screen. |
+| [`@thebuilder/umb`](packages/cli) | `umb` | Coding agents, scripts and people. Reads and changes anything the APIs can. |
+| [`@thebuilder/umb-browse`](packages/browse) | `umb browse` | People. The content tree, pages and search on one screen. |
 
 ```bash
-npm install --global @thebuilder/umbraco-cli
+npm install --global @thebuilder/umb
 umb login https://localhost:44300
-npx skills add thebuilder/umbraco-cli    # optional, a skill for your agent
+npx skills add thebuilder/umb    # optional, a skill for your agent
 ```
 
 The [CLI's README](packages/cli#readme) has the setup, the commands and the access levels. The docs site is in

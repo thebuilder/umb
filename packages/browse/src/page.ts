@@ -1,4 +1,4 @@
-import type { Kind } from '@thebuilder/umbraco-cli'
+import type { Kind } from '@thebuilder/umb'
 import { widthOf, wrap } from 'tui'
 import { type Named, type Page, type PageValue, type Ref, variantIn } from './site.ts'
 

@@ -2,7 +2,7 @@
 // UMBRACO_BASE_URL, UMBRACO_CLIENT_ID and UMBRACO_CLIENT_SECRET, or the site in umb.json.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Client, loadCatalog, resolveSite } from '@thebuilder/umbraco-cli'
+import { Client, loadCatalog, resolveSite } from '@thebuilder/umb'
 import { createTestApp } from 'tui'
 import { createBrowser } from '../../src/app.ts'
 import { Site } from '../../src/site.ts'

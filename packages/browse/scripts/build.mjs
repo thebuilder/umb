@@ -3,7 +3,7 @@ import { rmSync, readFileSync, writeFileSync } from 'node:fs'
 import { build } from 'esbuild'
 
 rmSync('dist', { recursive: true, force: true })
-await build({ entryPoints: ['src/main.ts'], outdir: 'dist', bundle: true, platform: 'node', format: 'esm', target: 'node24', external: ['@thebuilder/umbraco-cli'] })
+await build({ entryPoints: ['src/main.ts'], outdir: 'dist', bundle: true, platform: 'node', format: 'esm', target: 'node24', external: ['@thebuilder/umb'] })
 
 const tui = new URL('../node_modules/tui/', import.meta.url)
 const { version } = JSON.parse(readFileSync(new URL('package.json', tui), 'utf8'))

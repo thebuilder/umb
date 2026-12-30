@@ -1,13 +1,16 @@
 import { defineUmbracoPackage } from "@thebuilder/umbraco-docs";
 
+/** The name with what it is, for page titles and search results, where "umb" alone says too little. */
+export const siteTitle = "umb - CLI for Umbraco";
+
 export const cliPackage = defineUmbracoPackage({
-  id: "thebuilder.umbraco-cli",
-  name: "Umbraco CLI",
-  summary: "Read and change an Umbraco site from the command line, for coding agents and for people.",
+  id: "thebuilder.umb",
+  name: "umb",
+  summary: "CLI for Umbraco. Read and change content, media and types from the command line, for coding agents and for people.",
   links: {
-    docs: "https://umbraco-cli.thebuilder.dk",
-    npm: "https://www.npmjs.com/package/@thebuilder/umbraco-cli",
-    github: "https://github.com/thebuilder/umbraco-cli",
+    docs: "https://umb.thebuilder.dk",
+    npm: "https://www.npmjs.com/package/@thebuilder/umb",
+    github: "https://github.com/thebuilder/umb",
   },
   logo: "/logo-mark.svg",
   compatibility: { umbraco: ">=17 <20" },

@@ -1,4 +1,17 @@
 {
-  "buildCommand": "pnpm -w exec turbo run build --filter=@thebuilder/umbraco-cli-docs",
-  "outputDirectory": "dist"
+  "buildCommand": "pnpm -w exec turbo run build --filter=@thebuilder/umb-docs",
+  "outputDirectory": "dist",
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "umbraco-cli.thebuilder.dk"
+        }
+      ],
+      "destination": "https://umb.thebuilder.dk/:path*",
+      "permanent": true
+    }
+  ]
 }

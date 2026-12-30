@@ -1,12 +1,12 @@
 ---
-name: umbraco-cli
+name: umb
 description: Read and change an Umbraco site (17 or later) with the umb command - pages, blocks, media, publishing, document types, data types, dictionary items, and anything else in the Management and Delivery APIs. Use it when a task needs the content model, live content or a change on the site, or when the project has an umb.json. Not for writing C# or backoffice extensions.
 ---
 
 # umb
 
 Run `umb status` first. It names the site, the API user and your access level. If `umb` is not installed,
-use `npx @thebuilder/umbraco-cli` in its place.
+use `npx @thebuilder/umb` in its place.
 
 When it reports missing credentials, ask the person to run `umb login` in their own terminal. Never ask
 for the client secret in chat, and never put it in a file or an argument.

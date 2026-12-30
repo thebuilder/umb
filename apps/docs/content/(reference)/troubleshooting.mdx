@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: What the exit codes mean, and what to check.
+description: What umb's exit codes mean, and what to check when it can't reach Umbraco.
 seo:
   image: /og/troubleshooting.png
 ---
@@ -21,7 +21,7 @@ With `--json`, an error is JSON too, with the exit code and the message. `next` 
 | 3 | Sign-in is missing or was rejected |
 | 4 | The site did not answer. A change may still have been made, so look with `umb get` before you try again |
 | 5 | The [access level](/access) forbids it |
-| 70 | A bug in Umbraco CLI. Please report it. |
+| 70 | A bug in umb. Please report it. |
 
 ## A path is not found
 
@@ -51,6 +51,17 @@ Umbraco's search index can lag behind. `umb tree` reads the content itself.
 
 At a terminal, the CLI asks npm at most once a day whether there is a new version, and tells you. Agents and CI never see it, and nothing is installed by itself. Set `NO_UPDATE_NOTIFIER=1` to turn it off. `umb doctor` always asks.
 
+## You installed it as umbraco-cli
+
+Until version 0.5.0 the packages were called `@thebuilder/umbraco-cli` and `@thebuilder/umbraco-browse`. Remove them first, because the old and the new package both have the `umb` command:
+
+```umb title="Terminal"
+npm uninstall --global @thebuilder/umbraco-cli @thebuilder/umbraco-browse
+npm install --global @thebuilder/umb
+```
+
+Add `@thebuilder/umb-browse` if you use `umb browse`. Your sites and sign-ins stay. If you have the agent skill, `umb doctor` says how to replace it.
+
 ## Something else
 
-[Report it on GitHub](https://github.com/thebuilder/umbraco-cli/issues) with the command and its output. Leave out secrets.
+[Report it on GitHub](https://github.com/thebuilder/umb/issues) with the command and its output. Leave out secrets.

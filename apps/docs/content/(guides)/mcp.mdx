@@ -1,17 +1,17 @@
 ---
 title: Compare with the MCP server
-description: When to use Umbraco CLI, and when Umbraco's Developer MCP server is the better choice.
+description: When to use umb, and when Umbraco's Developer MCP server is the better choice.
 sidebar:
-  label: Umbraco CLI or MCP
+  label: umb or MCP
 seo:
   image: /og/mcp.png
 ---
 
-Umbraco has its own [Developer MCP server](https://docs.umbraco.com/umbraco-in-ai/mcp/mcp-servers/cms-developer-mcp). Like Umbraco CLI, it lets an agent work with a site through the Management API. With the CLI, the agent runs commands in a shell. An MCP server gives it tools to call directly, and you add it in the agent's app.
+Umbraco has its own [Developer MCP server](https://docs.umbraco.com/umbraco-in-ai/mcp/mcp-servers/cms-developer-mcp). Like umb, it lets an agent work with a site through the Management API. With the CLI, the agent runs commands in a shell. An MCP server gives it tools to call directly, and you add it in the agent's app.
 
-In short: use Umbraco CLI when your agent can run commands and you want to see each change before it is made. Use the MCP server when your agent has no shell, or when you want Umbraco's own tool.
+In short: use umb when your agent can run commands and you want to see each change before it is made. Use the MCP server when your agent has no shell, or when you want Umbraco's own tool.
 
-## When to use Umbraco CLI
+## When to use umb
 
 - **You don't want to manage tools.** The agent starts with `umb help` and looks up the rest when it needs it. The MCP server has up to 387 tools in version 19.0.1, and you may want to [choose which ones to load](https://docs.umbraco.com/umbraco-in-ai/mcp/mcp-servers/cms-developer-mcp/configuration). How much context they take [depends on your agent](https://docs.umbraco.com/umbraco-in-ai/concepts/token-efficiency).
 - **You want to see a change first.** Every command that writes shows a [plan](/plans). For `umb set` it has the old and the new value, and the CLI refuses it if someone edits the page in between. The MCP server can validate a change, and `UMBRACO_DRY_RUN` returns what the agent sent, but neither shows what is on the site now.
@@ -22,9 +22,9 @@ In short: use Umbraco CLI when your agent can run commands and you want to see e
 ## When to use the MCP server
 
 - **Your agent has no shell, or you don't want to give it one.** A chat app such as ChatGPT or Claude.ai can use a [hosted server](https://docs.umbraco.com/umbraco-in-ai/mcp/connect-to-an-mcp-server/hosted-mcp-setup), where you sign in as yourself. An agent with a shell can do more than run the CLI.
-- **You want the official tool.** Umbraco makes it and releases it for each major version. Umbraco CLI is a community project.
+- **You want the official tool.** Umbraco makes it and releases it for each major version. umb is a community project.
 - **You want typed tools.** Each operation describes its input, so the agent has no command line to get wrong. Each one is also marked as reading or changing, which lets the app ask you before a call.
-- **You want the agent to have no tools that write.** `UMBRACO_READONLY=true` leaves them out. Umbraco CLI has a [`read` level](/access) that refuses such commands, but an agent with a shell can get around it.
+- **You want the agent to have no tools that write.** `UMBRACO_READONLY=true` leaves them out. umb has a [`read` level](/access) that refuses such commands, but an agent with a shell can get around it.
 
 ## A batch change, both ways
 
@@ -67,7 +67,7 @@ config:
 ---
 sequenceDiagram
     participant A as Agent
-    participant C as Umbraco CLI
+    participant C as umb
     participant U as Umbraco
     Note over A: Step 1
     A->>C: All 20 changes
@@ -85,4 +85,4 @@ Some agents send several MCP calls in one step, and then need fewer steps than t
 
 ## On a live site
 
-Umbraco says [not to connect the Developer MCP server to a production site](https://docs.umbraco.com/umbraco-in-ai/mcp/mcp-servers/cms-developer-mcp). Umbraco CLI starts with [read-only access](/access) on every site that is not local, but be careful there too. With both, the permissions in Umbraco of the user they sign in as are the real limit.
+Umbraco says [not to connect the Developer MCP server to a production site](https://docs.umbraco.com/umbraco-in-ai/mcp/mcp-servers/cms-developer-mcp). umb starts with [read-only access](/access) on every site that is not local, but be careful there too. With both, the permissions in Umbraco of the user they sign in as are the real limit.

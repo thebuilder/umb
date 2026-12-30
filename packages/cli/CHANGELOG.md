@@ -1,5 +1,11 @@
 # @thebuilder/umbraco-cli
 
+## 0.6.0
+
+### Minor Changes
+
+- d5e42ac: The tool is now called umb, a CLI for Umbraco. The packages were `@thebuilder/umbraco-cli` and `@thebuilder/umbraco-browse`: remove those first, because both have the `umb` command. The skill is now called `umb` too, and `umb doctor` says how to replace the old one. Your sites and sign-ins stay.
+
 ## 0.5.0
 
 ### Minor Changes

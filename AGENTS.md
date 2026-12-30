@@ -2,8 +2,8 @@
 
 A pnpm workspace with Turborepo. Run `pnpm verify` before you push.
 
-- `packages/cli`: `@thebuilder/umbraco-cli`, the `umb` command for the Umbraco Management and Delivery APIs.
-- `packages/browse`: `@thebuilder/umbraco-browse`, a terminal browser for people. `umb browse` starts it.
+- `packages/cli`: `@thebuilder/umb`, the `umb` command for the Umbraco Management and Delivery APIs.
+- `packages/browse`: `@thebuilder/umb-browse`, a terminal browser for people. `umb browse` starts it.
 - `apps/docs`: the docs site, built with `@thebuilder/umbraco-docs` and Blume.
 
 A change to a package needs a changeset (`pnpm changeset`). Both packages always get the same version. No em dashes, no marketing words. No Claude
@@ -20,8 +20,8 @@ co-author trailers in commits or pull requests.
 - Data goes to stdout through `print` in `src/output.ts`, notes and errors to stderr. A command that reads
   gives `print` the data and a way to write it, so `--json` and `--pick` always work.
 - Errors say what to do next, and keep Umbraco's field errors.
-- Update `src/help.ts`, `skills/umbraco-cli/SKILL.md` and `README.md` with the command they describe.
-- `npx skills add thebuilder/umbraco-cli` finds the skill in `packages/cli/skills`, because the repository has
+- Update `src/help.ts`, `skills/umb/SKILL.md` and `README.md` with the command they describe.
+- `npx skills add thebuilder/umb` finds the skill in `packages/cli/skills`, because the repository has
   none in its root. Don't add a `SKILL.md` or a `skills` folder there.
 - Run `pnpm e2e` on Umbraco 17, 18 and 19 for changes to requests.
 
@@ -39,12 +39,13 @@ co-author trailers in commits or pull requests.
 
 ## apps/docs
 
-- `pnpm exec turbo run dev --filter=@thebuilder/umbraco-cli-docs` starts it.
+- `pnpm exec turbo run dev --filter=@thebuilder/umb-docs` starts it.
 - The landing page's terminal runs the real `umb` and `umb browse` in a web worker. `demo/node` has the parts of
   Node they use, and `demo/server.ts` answers as Umbraco would, over the content in `demo/site.json`. When a package
   starts using something new from Node or another endpoint, add it there. The docs' tests run both.
 - `content/(reference)/commands.md` is written from `packages/cli/src/help.ts`. After a change to the help, run
-  `pnpm --filter @thebuilder/umbraco-cli-docs generate:reference`.
-- Call the tool Umbraco CLI, or the CLI after that. `umb` is only for commands, and `umbraco-cli` for the package and repository.
+  `pnpm --filter @thebuilder/umb-docs generate:reference`.
+- The tool is called umb, in lowercase also at the start of a sentence, or the CLI after that. Where a reader needs to know what it is,
+  write "umb - CLI for Umbraco" in titles and "a CLI for Umbraco" in text. Don't call it Umbraco CLI, which is Umbraco's own tool (`umbraco`).
 - When a command changes, update the guides in `content` too. Keep them short, without eyebrows above headings,
   card grids or emoji.

@@ -12,7 +12,7 @@ import "./_home/home.css";
 import { first } from "../demo/first.ts";
 import transcripts from "../.generated/transcripts.json";
 import { umbLanguage } from "../umb-language";
-import { cliPackage } from "../umbraco-package";
+import { cliPackage, siteTitle } from "../umbraco-package";
 import Terminal from "./_home/Terminal.astro";
 
 const ecosystemPackages = await loadUmbracoPackages();
@@ -51,20 +51,20 @@ umb status`;
   siteUrl={config.site}
   ogEnabled={config.og.enabled}
   ogImage="/og/index.png"
-  page={{ title: "Umbraco from the command line", description: config.description, route: "/" }}
+  page={{ title: siteTitle, description: config.description, route: "/" }}
 >
   <LandingRoot class="home">
     <LandingHero
       layout="split"
       title="Umbraco from"
       accent="the command line."
-      description="Read and change content, media and types with one command. Made for coding agents, and for you."
+      description="umb is a CLI for Umbraco. Read and change content, media and types with one command. Made for coding agents, and for you."
     >
       <HeroParticles slot="background" logo="/logo-mark.svg" />
       <Fragment slot="actions">
         <a class="button button--primary" href="/quickstart">Get started</a>
       </Fragment>
-      <InstallCommand slot="install" command="npm i -g @thebuilder/umbraco-cli" />
+      <InstallCommand slot="install" command="npm i -g @thebuilder/umb" />
       <div class="shell">
         <Terminal start={first} screen={transcripts.screen} examples={examples}>
           These are the real commands on a small sample site. Type your own, or start with <code>help</code>. Changes last until you reload.
