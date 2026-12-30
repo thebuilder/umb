@@ -1,5 +1,11 @@
 # @thebuilder/umb
 
+## 0.6.1
+
+### Patch Changes
+
+- d23683f: The READMEs say how to move from the old packages, `@thebuilder/umbraco-cli` and `@thebuilder/umbraco-browse`.
+
 ## 0.6.0
 
 ### Minor Changes
