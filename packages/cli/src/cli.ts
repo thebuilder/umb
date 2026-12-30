@@ -16,11 +16,13 @@ import { doctor } from './doctor.ts'
 import { CliError, Exit } from './errors.ts'
 import { nearest } from './values.ts'
 import { help, topics } from './help.ts'
+import { history, rollback } from './history.ts'
 import { login, setAccess } from './login.ts'
 import { open } from './open.ts'
 import { print } from './output.ts'
 import { Model, type TypeKind, valueSchemas } from './schema.ts'
 import { bold, clean, cleanAll, columns, dim, fit, red } from './style.ts'
+import { isTypeAction, type as changeType, typeUsage } from './types.ts'
 import { checkForUpdate, updateNotice } from './update.ts'
 
 const flags = {
@@ -61,6 +63,14 @@ const flags = {
   in: { type: 'string' },
   below: { type: 'boolean' },
   published: { type: 'boolean' },
+  element: { type: 'boolean' },
+  library: { type: 'boolean' },
+  'at-root': { type: 'boolean' },
+  icon: { type: 'string' },
+  tab: { type: 'string' },
+  group: { type: 'string' },
+  required: { type: 'string', multiple: true },
+  'per-culture': { type: 'string', multiple: true },
 } as const
 
 type Flag = keyof typeof flags
@@ -88,7 +98,10 @@ const accepted: Record<string, Flag[]> = {
   publish: [...write, 'culture'],
   unpublish: [...write, 'culture'],
   trash: [...write],
-  block: [...write, ...output, 'culture', 'publish', 'before', 'after', 'in'],
+  history: [...output, 'culture', 'take'],
+  rollback: [...write, 'culture', 'publish'],
+  block: [...write, ...output, 'culture', 'publish', 'before', 'after', 'in', 'name', 'parent'],
+  type: [...write, 'name', 'icon', 'parent', 'element', 'at-root', 'library', 'tab', 'group', 'required', 'per-culture'],
   move: [...write],
   copy: [...write, 'below'],
   upload: [...write, 'name', 'parent', 'type'],
@@ -96,7 +109,7 @@ const accepted: Record<string, Flag[]> = {
 }
 
 /** How many arguments a command reads. Without a number it takes any. */
-const most: Record<string, number> = { login: 1, use: 1, logout: 0, access: 1, status: 0, doctor: 0, open: 1, skill: 0, browse: 0, tree: 1, get: 2, publish: 1, unpublish: 1, trash: 1, move: 2, copy: 2, delivery: 1 }
+const most: Record<string, number> = { login: 1, use: 1, logout: 0, access: 1, status: 0, doctor: 0, open: 1, skill: 0, browse: 0, tree: 1, get: 2, publish: 1, unpublish: 1, trash: 1, history: 2, rollback: 2, move: 2, copy: 2, delivery: 1 }
 
 /** What a command became. An older skill or script gets the new name. */
 const renamed: Record<string, string> = {
@@ -337,11 +350,20 @@ async function run(argv: string[]) {
       return content.unpublish(client, catalog, await locate(), options)
     case 'trash':
       return content.trash(client, catalog, await locate(), options)
+    case 'history':
+      return history(client, catalog, await locate(), args[1], { ...o, take })
+    case 'rollback':
+      return rollback(client, catalog, await locate(), need(args[1], 'rollback <id or path> <version>'), options)
     case 'block': {
       const [action, reference, ...rest] = args
       if (!isAction(action) || !reference) throw new CliError(`Usage:\n${blockUsage}`)
       const target = await content.locate(client, catalog, reference, { culture: o.culture })
       return block(client, catalog, action, target, rest, { ...options, pick: o.pick, all: o.all, place: { before: o.before, after: o.after, in: o.in } })
+    }
+    case 'type': {
+      const [action, ...rest] = args
+      if (!isTypeAction(action)) throw new CliError(`Usage:\n${typeUsage}`)
+      return changeType(client, catalog, action, rest, { ...go, name: o.name, icon: o.icon, parent: o.parent, element: o.element, root: o['at-root'], library: o.library, tab: o.tab, group: o.group, required: o.required, perCulture: o['per-culture'] })
     }
     case 'move':
       return content.move(client, catalog, await locate(), need(args[1], 'move <id or path> <new parent or root>'), options)

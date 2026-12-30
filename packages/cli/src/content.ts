@@ -35,6 +35,15 @@ export interface ContentOptions extends WriteOptions {
   title?: string
   /** What to say after it is saved, next to the usual line. */
   done?: string
+  /** Lines about the change that its difference does not show. */
+  notes?: string[]
+  /** The same, for what somebody should know even when nobody looks at a plan. */
+  warnings?: string[]
+  /** What must exist before the item can be saved, and how to take that back when saving fails. */
+  prepare?: () => Promise<unknown>
+  undo?: () => Promise<unknown>
+  /** The library item that the change makes. */
+  library?: string
 }
 
 /** The name of an item, or of a folder, which has no variants. */
@@ -267,7 +276,7 @@ export function applyValues(values: any[], changes: ValueChange[]) {
 }
 
 /** Umbraco saves an invalid draft but does not publish it, so ask what it would say. */
-async function validationNotes(client: Client, catalog: Catalog, kind: Kind, body: any, cultures: (string | null)[], id?: string): Promise<string[]> {
+export async function validationNotes(client: Client, catalog: Catalog, kind: Kind, body: any, cultures: (string | null)[], id?: string): Promise<string[]> {
   const operation = catalog.find(`${id ? 'Put' : 'Post'}${operationName[kind]}${id ? 'ById' : ''}Validate`)
   if (!operation) return []
   const named = cultures.filter((c) => c !== null)
@@ -284,7 +293,7 @@ async function validationNotes(client: Client, catalog: Catalog, kind: Kind, bod
 const publishBody = (cultures: (string | null)[]) => ({ publishSchedules: cultures.map((culture) => ({ culture, schedule: null })) })
 
 /** The cultures to publish: the asked one, the changed ones, or all that are published already. */
-function culturesToPublish(item: any, culture: string | undefined, changed: (string | null)[] = []): (string | null)[] {
+export function culturesToPublish(item: any, culture: string | undefined, changed: (string | null)[] = []): (string | null)[] {
   const all: (string | null)[] = [...new Set<string | null>(item.variants.map((v: any) => v.culture ?? null))]
   if (all.every((c) => c === null)) return [null]
   if (culture) return [culture]
@@ -316,7 +325,7 @@ async function unpublished(client: Client, kind: Kind, { id, item }: Target, cul
   return diff(part(reply.data), part(item))
 }
 
-function assertPublishable(kind: Kind) {
+export function assertPublishable(kind: Kind) {
   if (kind === 'media') throw new CliError('Media has no drafts. A change to it is live as soon as it is saved, so there is nothing to publish or unpublish.')
 }
 
@@ -361,8 +370,9 @@ export async function set(client: Client, catalog: Catalog, target: Target, args
   const earlier = pending ? await unpublished(client, kind, target, cultures) : undefined
   const along = earlier?.length ? ['', 'Publishing also takes these earlier draft changes live:', ...earlier] : []
   const notes = options.yes ? [] : await validationNotes(client, catalog, kind, after, touched, id)
-  if (options.yes) for (const line of [...warnings, ...(along.length ? along.slice(1) : [])]) client.note(clean(line))
+  if (options.yes) for (const line of [...(options.warnings ?? []), ...warnings, ...(along.length ? along.slice(1) : [])]) client.note(clean(line))
   const name = nameOf(item)
+  const said = [...(options.notes ?? []), ...(options.warnings ?? [])]
   const done = await apply(
     client,
     {
@@ -370,21 +380,23 @@ export async function set(client: Client, catalog: Catalog, target: Target, args
       method: 'PUT',
       path: url(kind, id),
       options: { json: after },
-      details: [...details, ...(warnings.length ? ['', ...warnings] : []), ...along, ...notes],
+      prepare: options.prepare,
+      undo: options.undo,
+      details: [...(said.length ? [...said, ''] : []), ...details, ...(warnings.length ? ['', ...warnings] : []), ...along, ...notes],
       // The old values count too, so a plan does not overwrite what somebody else wrote after it was made.
-      fingerprint: [before, after, cultures, along],
+      fingerprint: [before, after, cultures, along, said],
     },
     options,
   )
   if (!done) return
   if (changes.length) await assertKept(client, kind, id, changes, after.values)
   if (options.publish) await publishNow(client, kind, id, cultures, 'It is saved as a draft.')
-  say(options, `${options.publish ? 'Saved and published' : 'Saved'} "${name}" (${id}).${options.publish || kind === 'media' ? '' : ` It is a draft until you run: umb publish ${id}`}${options.done ? `\n${options.done}` : ''}`, { applied: true, id })
+  say(options, `${options.publish ? 'Saved and published' : 'Saved'} "${name}" (${id}).${options.publish || kind === 'media' ? '' : ` It is a draft until you run: umb publish ${id}`}${options.done ? `\n${options.done}` : ''}`, { applied: true, id, ...(options.library ? { library: options.library } : {}) })
 }
 
-const describeCultures = (cultures: (string | null)[]) => (cultures[0] === null ? 'it' : cultures.join(', '))
+export const describeCultures = (cultures: (string | null)[]) => (cultures[0] === null ? 'it' : cultures.join(', '))
 
-async function publishNow(client: Client, kind: Kind, id: string, cultures: (string | null)[], onFailure: string) {
+export async function publishNow(client: Client, kind: Kind, id: string, cultures: (string | null)[], onFailure: string) {
   try {
     await client.request('PUT', url(kind, `${id}/publish`), { json: publishBody(cultures) })
   } catch (error) {
@@ -394,7 +406,7 @@ async function publishNow(client: Client, kind: Kind, id: string, cultures: (str
 }
 
 /** Library items live in folders, which are not items themselves. */
-async function elementFolder(client: Client, id: string): Promise<{ id: string; item: any }> {
+export async function elementFolder(client: Client, id: string): Promise<{ id: string; item: any }> {
   const reply = guid.test(id) ? await client.request('GET', url('element', `folder/${id}`), { tolerate: [404] }) : undefined
   if (reply?.status !== 200) throw new CliError(`There is no library folder "${id}". "umb tree --kind element" shows the ids.`)
   return { id, item: reply.data }
@@ -403,6 +415,7 @@ async function elementFolder(client: Client, id: string): Promise<{ id: string; 
 export async function create(client: Client, catalog: Catalog, typeName: string, args: string[], options: ContentOptions & { parent?: string; kind?: Kind }) {
   const kind = options.kind ?? 'document'
   if (options.publish) assertPublishable(kind)
+  if (/^document-type$/i.test(typeName)) throw new CliError('"umb create" adds content of a type. To make a type: umb type create <alias> heading=Textstring')
   if (/^(document|media|member|data)-type$|^(template|dictionary|webhook|language|member)$/i.test(typeName)) {
     const operation = `Post${typeName.replace(/(?:^|-)(\w)/g, (_, c) => c.toUpperCase())}`
     throw new CliError(`"umb create" adds content of a type. To add a ${typeName}, see "umb api ${operation} --help" and run "umb api ${operation} --body @file.json".`)

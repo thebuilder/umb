@@ -192,17 +192,36 @@ export async function setResource(client: Client, catalog: Catalog, resource: st
   const kept = catalog.project(put.api, put.body?.schema, after)
   const dropped = diff(kept, after).filter((line) => !line.startsWith('  '))
   if (dropped.length) throw new CliError(`${resource} has no ${dropped.join(', ')}. "umb api ${put.id} --help" shows its fields.`)
-  const details = diff(before, after)
-  if (!details.length) {
+  return saveResource(client, { resource, path, id, name: current.name ?? current.alias ?? id, before, after }, options)
+}
+
+interface Save {
+  resource: string
+  path: string
+  id: string
+  name: string
+  before: any
+  after: any
+  /** What the plan says, when that is clearer than the difference. */
+  title?: string
+  details?: string[]
+}
+
+/** Sends a changed entity back, and checks that Umbraco kept what was added. */
+export async function saveResource(client: Client, { resource, path, id, name, before, after, ...said }: Save, options: WriteOptions) {
+  const changes = diff(before, after)
+  if (!changes.length) {
     say(options, 'Nothing to change: it already has these values.', { applied: false, id })
     return
   }
-  const name = current.name ?? current.alias ?? id
-  if (!(await apply(client, { title: `Update ${resource} "${name}" (${id})`, method: 'PUT', path, options: { json: after }, details, fingerprint: [before, after] }, options))) return
+  const title = said.title ? `${said.title} (${id})` : `Update ${resource} "${name}" (${id})`
+  if (!(await apply(client, { title, method: 'PUT', path, options: { json: after }, details: said.details ?? changes, fingerprint: [before, after] }, options))) return
   // Umbraco can answer 200 and leave an added item out, such as a group without properties.
   const added = Object.keys(after).filter((k) => Array.isArray(after[k]) && after[k].length > (before[k]?.length ?? 0))
   if (added.length) {
     const stored = (await client.request('GET', path)).data
+    const lost = Object.keys(after).flatMap((k) => (Array.isArray(after[k]) ? (before[k] ?? []).filter((i: any) => i?.id && after[k].some((a: any) => a.id === i.id) && !stored[k]?.some((s: any) => s.id === i.id)) : []))
+    if (lost.length) throw new CliError(`Umbraco saved ${resource} "${name}" (${id}), but took out ${lost.map((i: any) => `"${i.alias ?? i.name ?? i.id}"`).join(', ')}, which this change was to keep. Content in it can be gone.`, Exit.refused)
     const gone = added.filter((k) => (stored[k]?.length ?? 0) < after[k].length)
     if (gone.length) throw new CliError(`Umbraco saved ${resource} "${name}" (${id}), but did not keep what was added to ${gone.join(', ')}.${gone.includes('containers') ? ' It leaves out a group or tab without properties, so add one with its properties.' : ''}`, Exit.refused)
   }

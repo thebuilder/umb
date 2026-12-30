@@ -76,28 +76,38 @@ umb block add <id> sections heroBlock heading="Hello" --before 1  # or --after 2
 umb block set <id> sections 2 heading="Changed" settings.colour=red
 umb block move <id> sections 3 --before 1
 umb block remove <id> sections 3
+umb block share <id> sections 2 --name "Call us"   # to the library, on Umbraco 19
+umb block add <id> sections <library id>                         # show a library item
+umb block unshare <id> sections 2                                # a copy of its own
 ```
+
+`list` says which blocks are from the library. Their content is not on the page: `umb set <library id>` changes it on
+every page that shows it, so ask first when the person spoke of one page. `umb tree --kind element` shows the library.
 
 Numbers change when blocks are added, moved or removed, so list them again or use the key. `sections.2.items` is
 the list inside block 2. `umb move <id> <parent>` and `umb copy <id> <parent>` do the same for whole pages.
+
+## History
+
+`umb history <id>` lists the versions of a page and what each one changed, and `umb history <id> 3` shows one. `umb
+rollback <id> 3` puts it back as a draft. With several languages add `--culture`. Values that all languages share go
+back too, and the plan names them.
 
 ## Types
 
 `umb get document-type article` shows a type and `umb set` changes it. Both take any resource with an id, such as
 data-type, template or dictionary.
 
-To add a property, give its alias, name, data type and group. `umb find <name> --kind data-type` or
-`umb tree --kind data-type` has the data type's id, and `umb get document-type article --pick containers` lists the
-groups.
+Use `umb type` to make types and properties. Name a data type as the backoffice does, or by id: `umb find <name>
+--kind data-type` finds one. Aliases become names, so `heroImage` is "Hero image".
 
 ```bash
-umb set document-type article --add 'properties:={"alias":"byline","name":"Byline","dataType":{"id":"<id>"},"container":{"id":"<id>"}}'
+umb type create event heading=Textstring date="Date Picker" --required heading   # --element for blocks, --at-root
+umb type add article byline=Textstring --group Author    # --tab too. A new name makes a new one
+umb type allow home event                                # events can be created below home
 ```
 
-To create a type, copy one like it. Save `umb get document-type <alias> --all` to a file, change the alias and
-name, and leave out the type's own id. Give every group and property a new id, also where a property names its
-group. Then run `umb api PostDocumentType --body @type.json` and check it with `umb schema <alias>`. A group without
-properties is not saved, so add a group and its first property in one `umb set`, with `--add` twice.
+A new element type is a block once a block list or grid data type takes it. Check the result with `umb schema <alias>`.
 
 ## Rules
 

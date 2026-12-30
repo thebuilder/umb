@@ -67,7 +67,8 @@ export interface Result extends Ref {
 export const isReference = (text: string) => /^(https?:\/\/|\/)|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/i.test(text)
 
 const typeKey = { document: 'documentType', media: 'mediaType', element: 'documentType' } as const
-export const pageSize = 100
+/** How many items of a list are read at a time. Umbraco wants `skip` to be a multiple of it. */
+export const pageSize = 50
 
 /** Folders in the library have a name and no variants. */
 const variantsOf = (item: any): Variant[] => (item.variants?.length ? item.variants : [{ name: item.name, culture: null }])
@@ -97,6 +98,13 @@ export class Site {
     const page = await this.client.get(`tree/${kind}/${parentId ? 'children' : 'root'}`, { parentId, skip, take: pageSize })
     const items = page.items.map((item: any): TreeItem => ({ kind, id: item.id, variants: variantsOf(item), hasChildren: item.hasChildren, isFolder: item.isFolder ?? false }))
     return { items, total: page.total }
+  }
+
+  /** Where an item stands among its siblings, or undefined when the site does not say. */
+  async position({ kind, id }: Ref): Promise<number | undefined> {
+    const reply = await this.client.request('GET', `${managementApi}/tree/${kind}/siblings`, { query: { target: id, before: 0, after: 0 }, tolerate: [400, 404] })
+    const at = reply.data?.items?.findIndex((i: any) => i.id === id) ?? -1
+    return at < 0 ? undefined : reply.data.totalBefore + at
   }
 
   /** The ids from the root down to the parent. */

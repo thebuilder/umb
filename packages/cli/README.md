@@ -70,9 +70,21 @@ umb block list /blocks sections
 umb block add /blocks sections heroBlock heading="Hello" --before 1
 ```
 
+On Umbraco 19 it also puts blocks in the library, and shows library items on other pages.
+
+`umb history` lists the versions of a page and what each one changed. `umb rollback` goes back to one:
+
+```bash
+umb history /articles/first
+umb rollback /articles/first 3
+```
+
 ## Types and everything else with an id
 
 ```bash
+umb type create event heading=Textstring date="Date Picker" --required heading
+umb type add article byline=Textstring --group Author
+umb type allow home event
 umb get document-type article
 umb set document-type article 'properties[alias=title].name=Heading'
 ```

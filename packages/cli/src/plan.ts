@@ -17,6 +17,8 @@ export interface Plan {
   fingerprint?: unknown
   /** Runs once the write is accepted, just before it, for something the request needs such as an uploaded file. */
   prepare?: () => Promise<unknown>
+  /** Takes back what `prepare` made when the write fails. */
+  undo?: () => Promise<unknown>
 }
 
 export interface WriteOptions {
@@ -52,7 +54,12 @@ export async function apply(client: Client, plan: Plan, options: WriteOptions): 
   const id = fingerprint(client, plan)
   const send = async () => {
     await plan.prepare?.()
-    return client.request(plan.method, plan.path, plan.options)
+    try {
+      return await client.request(plan.method, plan.path, plan.options)
+    } catch (error) {
+      await plan.undo?.()
+      throw error
+    }
   }
   if (options.plan !== undefined && options.plan !== id) {
     throw new PlanChanged(`The plan is now ${id}, not ${options.plan}. The content or the command is not the same as in that plan. Run it without --plan and look again.`)
