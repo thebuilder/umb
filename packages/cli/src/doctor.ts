@@ -19,17 +19,14 @@ interface Check {
 
 const set = (name: string) => Boolean(process.env[name]?.trim())
 
-/** The skill's name before 0.6.0. "skills update" does not follow a rename. */
-const oldSkill = 'umbraco-cli'
-
 /** The agent skill where skills.sh puts it, if somebody installed it. It is optional, so nothing asks for it: in this project, in a folder above it, or for this user. */
-function installedSkills(): { name: string; path: string; global: boolean }[] {
+function installedSkills(): { path: string; global: boolean }[] {
   const folders = [homedir()]
   for (let dir = process.cwd(); ; dir = dirname(dir)) {
     if (!folders.includes(dir)) folders.unshift(dir)
     if (dirname(dir) === dir) break
   }
-  const found = folders.flatMap((folder) => ['.agents', '.claude'].flatMap((agent) => ['umb', oldSkill].map((name) => ({ name, path: join(folder, agent, `skills/${name}/SKILL.md`), global: folder === homedir() })))).filter((s) => existsSync(s.path))
+  const found = folders.flatMap((folder) => ['.agents', '.claude'].map((agent) => ({ path: join(folder, agent, 'skills/umb/SKILL.md'), global: folder === homedir() }))).filter((s) => existsSync(s.path))
   // One is often a link to the other.
   const real = found.map((s) => realpathSync(s.path))
   return found.filter((_, i) => real.indexOf(real[i]!) === i)
@@ -119,11 +116,7 @@ export async function doctor(requested: string | undefined, installed: { version
   const plain = (text: string) => text.replaceAll('\r\n', '\n').trim()
   const skills = installedSkills()
   const outdated = skills.filter((s) => plain(readFileSync(s.path, 'utf8')) !== plain(installed.skill))
-  for (const s of outdated) {
-    const flag = s.global ? ' --global' : ''
-    if (s.name === oldSkill) add('Agent skill', 'note', `${s.path} is from before umb got its name, so an agent can get old commands from it`, `npx skills remove ${oldSkill}${flag} && npx skills add thebuilder/umb${flag}`)
-    else add('Agent skill', 'note', `${s.path} is not the one for umb ${installed.version}, so an agent can get old commands from it`, `npx skills update umb${flag}`)
-  }
+  for (const s of outdated) add('Agent skill', 'note', `${s.path} is not the one for umb ${installed.version}, so an agent can get old commands from it`, `npx skills update umb${s.global ? ' --global' : ''}`)
   if (skills.length && !outdated.length) add('Agent skill', 'ok', `fits umb ${installed.version}`)
 
   const problems = checks.filter((c) => c.status === 'problem').length

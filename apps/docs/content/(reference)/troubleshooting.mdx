@@ -51,17 +51,6 @@ Umbraco's search index can lag behind. `umb tree` reads the content itself.
 
 At a terminal, the CLI asks npm at most once a day whether there is a new version, and tells you. Agents and CI never see it, and nothing is installed by itself. Set `NO_UPDATE_NOTIFIER=1` to turn it off. `umb doctor` always asks.
 
-## You installed it as umbraco-cli
-
-Until version 0.5.0 the packages were called `@thebuilder/umbraco-cli` and `@thebuilder/umbraco-browse`. Remove them first, because the old and the new package both have the `umb` command:
-
-```umb title="Terminal"
-npm uninstall --global @thebuilder/umbraco-cli @thebuilder/umbraco-browse
-npm install --global @thebuilder/umb
-```
-
-Add `@thebuilder/umb-browse` if you use `umb browse`. Your sites and sign-ins stay. If you have the agent skill, `umb doctor` says how to replace it.
-
 ## Something else
 
 [Report it on GitHub](https://github.com/thebuilder/umb/issues) with the command and its output. Leave out secrets.

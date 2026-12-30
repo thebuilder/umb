@@ -198,13 +198,3 @@ test('it finds a skill from another version, in the project or for the user', as
   assert.equal(of('Agent skill')!.status, 'note')
   assert.equal(of('Agent skill')!.fix, 'npx skills update umb')
 })
-
-test('it finds the skill under the name it had before', async () => {
-  const user = mkdtempSync(join(tmpdir(), 'umb-user-'))
-  const folder = join(user, '.agents/skills/umbraco-cli')
-  mkdirSync(folder, { recursive: true })
-  writeFileSync(join(folder, 'SKILL.md'), 'old')
-  const { checks } = JSON.parse((await umb(['doctor', '--json'], { env: { HOME: user, USERPROFILE: user } })).out)
-  const old = checks.find((c: { detail: string }) => c.detail.includes('umbraco-cli'))
-  assert.equal(old.fix, 'npx skills remove umbraco-cli --global && npx skills add thebuilder/umb --global')
-})
