@@ -1,4 +1,4 @@
-// What @thebuilder/umbraco-browse uses. Not a stable API for others yet.
+// What @thebuilder/umb-browse uses. Not a stable API for others yet.
 export { allows } from './access.ts'
 export { type Catalog, loadCatalog } from './catalog.ts'
 export { Client, managementApi } from './client.ts'

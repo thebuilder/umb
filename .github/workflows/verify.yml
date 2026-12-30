@@ -22,7 +22,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # umb browse needs Node.js 24, the CLI also runs on 22.
-      - run: pnpm verify ${{ matrix.node == 22 && '--filter=@thebuilder/umbraco-cli' || '' }}
+      - run: pnpm verify ${{ matrix.node == 22 && '--filter=@thebuilder/umb' || '' }}
       - run: node packages/cli/dist/cli.js help
       - if: matrix.node == 24
         run: node packages/browse/dist/main.js --help

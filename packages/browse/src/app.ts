@@ -1,4 +1,4 @@
-import { allows, CliError, editorUrl, type Kind, PlanChanged, type ProjectSite } from '@thebuilder/umbraco-cli'
+import { allows, CliError, editorUrl, type Kind, PlanChanged, type ProjectSite } from '@thebuilder/umb'
 import { type AppOptions, center, drawBox, type Frame, Input, type Key, matchesShortcut, mergeStyles, paint, type Rect, split, type StyleInput, text, Textarea, truncate, widthOf, wrap } from 'tui'
 import { type Editor, editorFor } from './editors.ts'
 import { clean, type Line, renderPage, stateOf, type Tone } from './page.ts'

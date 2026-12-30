@@ -4,13 +4,13 @@ import { defineUmbracoPackage } from "@thebuilder/umbraco-docs";
 export const siteTitle = "umb, a CLI for Umbraco";
 
 export const cliPackage = defineUmbracoPackage({
-  id: "thebuilder.umbraco-cli",
+  id: "thebuilder.umb",
   name: "umb",
   summary: "A CLI for Umbraco. Read and change content, media and types, for coding agents and for people.",
   links: {
-    docs: "https://umbraco-cli.thebuilder.dk",
-    npm: "https://www.npmjs.com/package/@thebuilder/umbraco-cli",
-    github: "https://github.com/thebuilder/umbraco-cli",
+    docs: "https://umb.thebuilder.dk",
+    npm: "https://www.npmjs.com/package/@thebuilder/umb",
+    github: "https://github.com/thebuilder/umb",
   },
   logo: "/logo-mark.svg",
   compatibility: { umbraco: ">=17 <20" },

@@ -2,7 +2,7 @@
 // Uses UMBRACO_BASE_URL, UMBRACO_CLIENT_ID and UMBRACO_CLIENT_SECRET. The site is the sample of
 // thebuilder/umbraco-delivery-api-inspector on Umbraco 18. Only needed to change the content.
 import { writeFileSync } from 'node:fs'
-import { Client, resolveSite } from '@thebuilder/umbraco-cli'
+import { Client, resolveSite } from '@thebuilder/umb'
 
 const client = new Client(resolveSite())
 /** Pages of the sample that only its own tests need. */

@@ -10,7 +10,7 @@ export default defineConfig({
   title: siteTitle,
   description: cliPackage.summary,
   logo: { image: "/logo-mark.svg", text: cliPackage.name },
-  github: { owner: "thebuilder", repo: "umbraco-cli", dir: "apps/docs" },
+  github: { owner: "thebuilder", repo: "umb", dir: "apps/docs" },
   content: { root: "content" },
   navigation: {
     // The landing page owns "/", so the Docs tab links to the overview and stays highlighted on every page.

@@ -158,13 +158,13 @@ function need(value: string | undefined, usage: string): string {
 
 const packageFile = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url))
 
-const skill = () => readFileSync(packageFile('skills/umbraco-cli/SKILL.md'), 'utf8')
+const skill = () => readFileSync(packageFile('skills/umb/SKILL.md'), 'utf8')
 const version = (): string => JSON.parse(readFileSync(packageFile('package.json'), 'utf8')).version
 
 /** The browser is a package of its own, so an agent's install stays small. */
 function browsePackage(): { path: string; version: string } | undefined {
   try {
-    const file = fileURLToPath(import.meta.resolve('@thebuilder/umbraco-browse/package.json'))
+    const file = fileURLToPath(import.meta.resolve('@thebuilder/umb-browse/package.json'))
     const path = fileURLToPath(new URL('dist/main.js', pathToFileURL(file)))
     return existsSync(path) ? { path, version: JSON.parse(readFileSync(file, 'utf8')).version } : undefined
   } catch {
@@ -175,7 +175,7 @@ function browsePackage(): { path: string; version: string } | undefined {
 function browse(site: string | undefined) {
   const found = browsePackage()
   if (!found) {
-    throw new CliError(`"umb browse" is a separate package, for a person at a terminal. Start it with "npx @thebuilder/umbraco-browse${site ? ` --site ${site}` : ''}", or install it next to umb: npm install --global @thebuilder/umbraco-browse`)
+    throw new CliError(`"umb browse" is a separate package, for a person at a terminal. Start it with "npx @thebuilder/umb-browse${site ? ` --site ${site}` : ''}", or install it next to umb: npm install --global @thebuilder/umb-browse`)
   }
   process.exitCode = spawnSync(process.execPath, [found.path, ...(site ? ['--site', site] : [])], { stdio: 'inherit' }).status ?? 1
 }
@@ -444,7 +444,7 @@ async function main(argv: string[]) {
       process.exitCode = error.exitCode
     } else {
       console.error((error as Error).stack ?? error)
-      console.error('\nThis is a bug in umb. Please report it with the lines above: https://github.com/thebuilder/umbraco-cli/issues')
+      console.error('\nThis is a bug in umb. Please report it with the lines above: https://github.com/thebuilder/umb/issues')
       process.exitCode = 70
     }
   }

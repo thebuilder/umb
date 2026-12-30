@@ -7,11 +7,11 @@ publish.
 It needs Node.js 24 or later and Umbraco 17, 18 or 19.
 
 ```bash
-npx @thebuilder/umbraco-cli login https://localhost:44300    # once
-npx @thebuilder/umbraco-browse
+npx @thebuilder/umb login https://localhost:44300    # once
+npx @thebuilder/umb-browse
 ```
 
-It uses the sites and sign-in of [umb](https://www.npmjs.com/package/@thebuilder/umbraco-cli). `--site live`
+It uses the sites and sign-in of [umb](https://www.npmjs.com/package/@thebuilder/umb). `--site live`
 picks another site in `umb.json`. Installed globally next to the CLI, it also starts with `umb browse`.
 
 | Key | |

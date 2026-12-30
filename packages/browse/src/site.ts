@@ -1,4 +1,4 @@
-import { type Catalog, CliError, type Client, Exit, type Kind, kinds, loadType, locate, managementApi, publish, set } from '@thebuilder/umbraco-cli'
+import { type Catalog, CliError, type Client, Exit, type Kind, kinds, loadType, locate, managementApi, publish, set } from '@thebuilder/umb'
 
 export interface Ref {
   kind: Kind

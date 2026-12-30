@@ -28,7 +28,7 @@ function known(): Known {
 export function latestVersion(): Promise<string | undefined> {
   return new Promise((resolve) => {
     try {
-      const url = new URL('@thebuilder%2fumbraco-cli/latest', `${(process.env.npm_config_registry || 'https://registry.npmjs.org').replace(/\/+$/, '')}/`)
+      const url = new URL('@thebuilder%2fumb/latest', `${(process.env.npm_config_registry || 'https://registry.npmjs.org').replace(/\/+$/, '')}/`)
       const module = url.protocol === 'http:' ? http : https
       const request = module.request(url, { method: 'GET', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(3000), agent: new module.Agent({ proxyEnv: process.env } as https.AgentOptions) }, (response) => {
         const chunks: Buffer[] = []
@@ -63,7 +63,7 @@ export async function checkForUpdate() {
   if (latest) writePrivate(path(), JSON.stringify({ ...known(), latest }))
 }
 
-export const installCommand = (withBrowse: boolean) => `npm install --global @thebuilder/umbraco-cli${withBrowse ? ' @thebuilder/umbraco-browse' : ''}`
+export const installCommand = (withBrowse: boolean) => `npm install --global @thebuilder/umb${withBrowse ? ' @thebuilder/umb-browse' : ''}`
 
 /** Tells a person about a new version, at most once a day. Never an agent, CI or npx, and it installs nothing. */
 export function updateNotice(version: string, browse: () => boolean) {

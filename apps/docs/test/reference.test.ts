@@ -8,7 +8,7 @@ import { reference } from '../scripts/generate-reference.mjs'
 const page = readFileSync(new URL('../content/(reference)/commands.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n')
 
 test('the command reference is up to date', () => {
-  assert.equal(page, reference(), 'Run "pnpm --filter @thebuilder/umbraco-cli-docs generate:reference"')
+  assert.equal(page, reference(), 'Run "pnpm --filter @thebuilder/umb-docs generate:reference"')
 })
 
 test('the command reference has every command in the overview', () => {
