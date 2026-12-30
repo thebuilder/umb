@@ -1,5 +1,12 @@
 # @thebuilder/umbraco-browse
 
+## 0.5.0
+
+### Patch Changes
+
+- Updated dependencies [0fe3505]
+  - @thebuilder/umbraco-cli@0.5.0
+
 ## 0.4.0
 
 ### Patch Changes
