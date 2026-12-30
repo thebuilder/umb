@@ -1,5 +1,14 @@
 # @thebuilder/umbraco-browse
 
+## 0.4.0
+
+### Patch Changes
+
+- a7d19e1: A section with many pages opens faster. `umb browse` reads the first 50, shows the list at its full length, and reads the rest as it comes on screen. A search result or a link deep in a long list goes straight to its place. Before, it could give up after the first thousand.
+- Updated dependencies [65eed88]
+- Updated dependencies [a7d19e1]
+  - @thebuilder/umbraco-cli@0.4.0
+
 ## 0.3.1
 
 ### Patch Changes
