@@ -29,7 +29,7 @@ function installedSkills(): { name: string; path: string; global: boolean }[] {
     if (!folders.includes(dir)) folders.unshift(dir)
     if (dirname(dir) === dir) break
   }
-  const found = folders.flatMap((folder) => ['.agents', '.claude'].map((agent) => ['umb', oldSkill].map((name) => ({ name, path: join(folder, agent, `skills/${name}/SKILL.md`), global: folder === homedir() })))).filter((s) => existsSync(s.path))
+  const found = folders.flatMap((folder) => ['.agents', '.claude'].flatMap((agent) => ['umb', oldSkill].map((name) => ({ name, path: join(folder, agent, `skills/${name}/SKILL.md`), global: folder === homedir() })))).filter((s) => existsSync(s.path))
   // One is often a link to the other.
   const real = found.map((s) => realpathSync(s.path))
   return found.filter((_, i) => real.indexOf(real[i]!) === i)
