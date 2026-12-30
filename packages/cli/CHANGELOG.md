@@ -1,5 +1,11 @@
 # @thebuilder/umb
 
+## 0.6.2
+
+### Patch Changes
+
+- e368bdc: The READMEs and `umb doctor` no longer mention the old package names.
+
 ## 0.6.1
 
 ### Patch Changes
