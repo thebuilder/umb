@@ -45,5 +45,6 @@ co-author trailers in commits or pull requests.
   starts using something new from Node or another endpoint, add it there. The docs' tests run both.
 - `content/(reference)/commands.md` is written from `packages/cli/src/help.ts`. After a change to the help, run
   `pnpm --filter @thebuilder/umbraco-cli-docs generate:reference`.
+- Call the tool Umbraco CLI, or the CLI after that. `umb` is only for commands, and `umbraco-cli` for the package and repository.
 - When a command changes, update the guides in `content` too. Keep them short, without eyebrows above headings,
   card grids or emoji.

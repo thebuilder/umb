@@ -1,6 +1,6 @@
 # Umbraco CLI
 
-`umb` works with an Umbraco site from the command line: content, media, document types, data types and
+Umbraco CLI works with an Umbraco site from the command line: content, media, document types, data types and
 everything else in the Management and Delivery APIs. It works for coding agents and for a person at a terminal.
 
 It needs Node.js 22.21 or later and Umbraco 17, 18 or 19. Nothing is installed in Umbraco.
@@ -106,7 +106,7 @@ umb set document-type article 'properties[alias=title].name=Heading'
 ## When something is wrong
 
 `umb doctor` checks `umb.json`, the site, your sign-in, the APIs and the installed versions, and says how to fix what is wrong. At a terminal,
-`umb` tells you at most once a day about a new version. `NO_UPDATE_NOTIFIER=1` turns that off.
+The CLI tells you at most once a day about a new version. `NO_UPDATE_NOTIFIER=1` turns that off.
 
 `umb open <id or path>` opens an item in the backoffice, or with `--published` as visitors see it.
 
@@ -136,7 +136,7 @@ for that major version, which leaves out packages.
 `umb status --site live` uses another one for one command. `umb use live` switches for you in this project, until you
 switch again, and `umb use` shows a list to pick from. Agents don't follow: they use the default, or `--site`.
 
-In a project without `umb.json`, `umb` asks which of the sites you are signed in to it should use.
+In a project without `umb.json`, the CLI asks which of the sites you are signed in to it should use.
 
 Credentials belong to an address, so editing `umb.json` cannot
 send them somewhere else.

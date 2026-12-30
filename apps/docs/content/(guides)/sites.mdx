@@ -17,7 +17,7 @@ seo:
 }
 ```
 
-Without anything else, commands use the default. In a project without `umb.json`, `umb` asks which of the sites you are signed in to it should use, and saves the answer.
+Without anything else, commands use the default. In a project without `umb.json`, the CLI asks which of the sites you are signed in to it should use, and saves the answer.
 
 ## Switch site
 
@@ -27,7 +27,7 @@ umb use live
 
 You stay on that site in this project until you switch again. `umb use` without a name shows a list. While you are away from the default, each command says which site it uses.
 
-It is only for you. Your team keeps the default, and so do the agents that `umb` recognises, also in your own terminal. To send an agent to another site, ask it to use `--site`.
+It is only for you. Your team keeps the default, and so do the agents that the CLI recognises, also in your own terminal. To send an agent to another site, ask it to use `--site`.
 
 For one command, every command takes `--site`:
 
@@ -60,4 +60,4 @@ Only `umb delivery` needs access to it. Everything else goes through the Managem
 
 ## Certificates
 
-On `localhost`, `umb` accepts ASP.NET's development certificate without checking it. Everywhere else the certificate must be valid, and plain http is refused.
+On `localhost`, the CLI accepts ASP.NET's development certificate without checking it. Everywhere else the certificate must be valid, and plain http is refused.

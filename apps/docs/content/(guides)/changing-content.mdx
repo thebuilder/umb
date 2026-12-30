@@ -25,7 +25,7 @@ Only the values you name change. The first argument is an id, an address copied 
 | `image=<media id>` | A media or content picker, with a comma between several ids |
 | `tags:=@tags.json` | JSON from a file |
 
-`umb schema article.image` shows the format a property's value takes. A value that does not fit, or that picks something that does not exist, is refused. After saving, `umb` reads the item back and stops before publishing if Umbraco left a value out.
+`umb schema article.image` shows the format a property's value takes. A value that does not fit, or that picks something that does not exist, is refused. After saving, the CLI reads the item back and stops before publishing if Umbraco left a value out.
 
 ## Blocks
 
@@ -73,9 +73,9 @@ trash <id>
 umb batch changes.txt
 ```
 
-`umb` shows one plan for all the lines. When one of them cannot run, nothing is changed. The commands can also come from stdin with `umb batch -`, or as one quoted argument.
+You get one plan for all the lines. When one of them cannot run, nothing is changed. The commands can also come from stdin with `umb batch -`, or as one quoted argument.
 
-If something changed since the plan, nothing is done: make the plan again. The changes are made one at a time. If one fails, or somebody changes its content during the run, `umb` stops there and says how to go on.
+If something changed since the plan, nothing is done: make the plan again. The changes are made one at a time. If one fails, or somebody changes its content during the run, the CLI stops there and says how to go on.
 
 Put what belongs to one item in one line. A line cannot use an item that an earlier line creates, or one that another line trashes. Publish a parent before the pages below it.
 
@@ -100,7 +100,7 @@ umb publish <id>                    # create prints the id
 umb trash /articles/first
 ```
 
-The plan for `trash` and `unpublish` names the items that refer to the page and the pages below it, which go too. After `trash`, `umb` prints the command that puts the page back.
+The plan for `trash` and `unpublish` names the items that refer to the page and the pages below it, which go too. After `trash`, the CLI prints the command that puts the page back.
 
 `umb open <id or path>` opens an item in the backoffice, or with `--published` as visitors see it.
 
