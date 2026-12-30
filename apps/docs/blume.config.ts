@@ -4,10 +4,10 @@ import { docsHeader } from "@thebuilder/umbraco-docs/header";
 import { defineConfig } from "blume";
 import { vercel } from "blume/analytics";
 import { umbLanguage } from "./umb-language";
-import { cliPackage } from "./umbraco-package";
+import { cliPackage, siteTitle } from "./umbraco-package";
 
 export default defineConfig({
-  title: cliPackage.name,
+  title: siteTitle,
   description: cliPackage.summary,
   logo: { image: "/logo-mark.svg", text: cliPackage.name },
   github: { owner: "thebuilder", repo: "umbraco-cli", dir: "apps/docs" },

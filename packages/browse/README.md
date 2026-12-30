@@ -11,7 +11,7 @@ npx @thebuilder/umbraco-cli login https://localhost:44300    # once
 npx @thebuilder/umbraco-browse
 ```
 
-It uses the sites and sign-in of [Umbraco CLI](https://www.npmjs.com/package/@thebuilder/umbraco-cli). `--site live`
+It uses the sites and sign-in of [umb](https://www.npmjs.com/package/@thebuilder/umbraco-cli). `--site live`
 picks another site in `umb.json`. Installed globally next to the CLI, it also starts with `umb browse`.
 
 | Key | |

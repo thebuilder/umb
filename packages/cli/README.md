@@ -1,7 +1,7 @@
-# Umbraco CLI
+# umb
 
-Umbraco CLI works with an Umbraco site from the command line: content, media, document types, data types and
-everything else in the Management and Delivery APIs. It works for coding agents and for a person at a terminal.
+A CLI for Umbraco. It works with a site from the command line: content, media, document types, data types and
+everything else in the Management and Delivery APIs. It is for coding agents and for a person at a terminal.
 
 It needs Node.js 22.21 or later and Umbraco 17, 18 or 19. Nothing is installed in Umbraco.
 

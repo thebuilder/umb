@@ -1,7 +1,7 @@
-# Umbraco CLI
+# umb
 
-Work with an Umbraco site from the command line, through its Management and Delivery APIs. For Umbraco 17, 18
-and 19. Nothing is installed in Umbraco.
+A CLI for Umbraco. Work with a site from the command line, through its Management and Delivery APIs. For Umbraco
+17, 18 and 19. Nothing is installed in Umbraco.
 
 | Package | Command | For |
 | --- | --- | --- |
