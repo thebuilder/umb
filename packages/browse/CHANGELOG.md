@@ -1,4 +1,4 @@
-# @thebuilder/umbraco-browse
+# @thebuilder/umb-browse
 
 ## 0.6.0
 

@@ -1,4 +1,4 @@
-# @thebuilder/umbraco-cli
+# @thebuilder/umb
 
 ## 0.6.0
 
