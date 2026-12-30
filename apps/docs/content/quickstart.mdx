@@ -10,7 +10,21 @@ You need Node.js 22.21 or later, and Umbraco 17, 18 or 19.
 <Steps>
 <Step title="Create an API user">
 
-In the backoffice, go to **Users**, choose **Create**, then **API user**. Put it in a user group that may do what the agent should do, and add client credentials to it.
+In the backoffice, go to **Users**. Make a group for the agent under **User Groups**, with the sections Content, Media and Settings, and what it may do with documents, such as update and publish.
+
+Then go to **Users**, choose **Create** and **API User**, and give it that group:
+
+![The dialog for a new API user, with a name, an email address and the user group Agents.](./screenshots/api-user.png)
+
+:::note
+**Editors** can read and change content, but not see the document types. `umb schema` needs the Settings section, and so does a change to a type.
+:::
+
+Go to the new user's profile and choose **Add** under **Client Credentials**:
+
+![The dialog for client credentials. The id starts with umbraco-back-office-, and the secret cannot be retrieved again.](./screenshots/client-credentials.png)
+
+The client id is all of it, here `umbraco-back-office-agent`. Keep the secret for the next step, because Umbraco does not show it again.
 
 </Step>
 <Step title="Install and sign in">
