@@ -34,6 +34,8 @@ Nothing is changed yet. To do it, add: --plan baa97e3c
 The agent runs it again with that id. If someone edited the page in between, the id no longer fits and nothing is changed.
 
 :::note
+For many changes, an agent can prepare them all and send them with [`umb batch`](/changing-content#many-changes-at-once). You approve one plan.
+
 For pages, `set` and `create` save a draft. Visitors see nothing until `--publish` or `umb publish`. Media and types have no draft, so a change to them counts at once.
 :::
 

@@ -361,6 +361,44 @@ one.
   --json       the plan and the result as JSON, without asking
 ```
 
+### batch
+
+```umb title="umb help batch"
+umb batch <file, text or -> [--from <line>]
+
+Many changes with one plan. Each line is a command as you would run it, without "umb":
+set, create, block, publish, unpublish, move, copy, trash, upload, rollback, type, api.
+
+  umb batch changes.txt
+
+With this in changes.txt:
+
+  set /articles/first title="New title" --publish
+  create article --parent /articles/ --name "Third" title="Third"
+  trash <id>
+
+"umb batch -" reads the lines from stdin, and one quoted argument can hold them too.
+Both are saved to a file, so the command that runs the plan is short.
+
+When a line cannot run, nothing is changed. Each line is planned from the site as it is
+now. So put what belongs to one item in one line, use what a line creates in the next
+batch, and publish a parent before the pages below it.
+
+If something changed since the plan, nothing is done: make the plan again. If a line
+fails or its content changes during the run, it stops there and says how to go on.
+
+Quotes work as in a shell, and nothing else does: no variables, no pipes. Put a Windows
+path in quotes. A line can also be JSON, such as ["set", "<id>", "title=It's \"new\""].
+# starts a comment on a line of its own. A file in alias=@file is read from the folder
+you are in.
+
+  --yes          do it without asking
+  --plan <id>    do what the plan with this id said, and stop if something changed since
+  --no-input     never ask, only show the plan
+  --json         the plan and the result as JSON, without asking
+  --from <line>  leave out the lines before this one
+```
+
 ## Everything else
 
 ### delivery

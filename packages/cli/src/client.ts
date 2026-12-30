@@ -50,8 +50,13 @@ const key = (value: string) => createHash('sha256').update(value).digest('hex').
 export class Client {
   readonly site: Site
   #token?: string
+  #signingIn?: Promise<string>
   #agent?: http.Agent
   readonly #quiet: boolean
+  /** Answers to reads that a batch asks again for many of its changes. `keep` limits it to some paths. */
+  memory?: { replies: Map<string, Promise<Reply>>; keep?: (path: string) => boolean }
+  /** Ids of the paths a batch looked up. A change in it can move a page that a later one names by its path. */
+  paths?: Map<string, string>
 
   /** `quiet` keeps notes off stderr, for a program that draws the whole terminal. */
   constructor(site: Site, options: { quiet?: boolean } = {}) {
@@ -67,17 +72,28 @@ export class Client {
     const send = async () => {
       const auth: Record<string, string | undefined> = delivery
         ? { 'api-key': this.site.credentials?.apiKey }
-        : { authorization: `Bearer ${await this.#authenticate()}` }
+        : { authorization: `Bearer ${await (this.#signingIn ??= this.#authenticate().finally(() => (this.#signingIn = undefined)))}` }
       return this.#send(method, path, { ...options, headers: { ...options.headers, ...auth } })
     }
-    let reply = await send()
-    if (reply.status === 401 && !delivery) {
+    const ask = async () => {
+      const reply = await send()
+      if (reply.status !== 401 || delivery) return reply
       this.forgetToken()
-      reply = await send()
+      return send()
     }
+    const reply = method === 'GET' && this.memory && (this.memory.keep?.(path) ?? true) ? await this.#remembered(path, options, ask) : await ask()
     this.#printNotifications(reply)
     if ((reply.status >= 200 && reply.status < 300) || options.tolerate?.includes(reply.status)) return reply
     throw this.#failure(method, path, reply, options)
+  }
+
+  async #remembered(path: string, options: RequestOptions, ask: () => Promise<Reply>): Promise<Reply> {
+    const { replies } = this.memory!
+    const name = JSON.stringify([path, options.query, options.headers])
+    if (!replies.has(name)) replies.set(name, ask())
+    const reply = await replies.get(name)!
+    // Commands change what they read into what they send.
+    return { ...reply, data: structuredClone(reply.data) }
   }
 
   /** Something worth knowing next to the result. A program that draws the whole terminal does not show it. */

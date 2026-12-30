@@ -31,3 +31,6 @@ export const writeSync = (_file: number, data: Data) => {
   process.stdout.write(data as string)
   return data.length
 }
+export const openSync = (path: string) => {
+  throw missing(path)
+}

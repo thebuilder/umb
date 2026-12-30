@@ -133,6 +133,19 @@ test('visitors see a library item in a block, and what changes in it', { skip: r
   umb('trash', page, '--yes')
 })
 
+test('a batch makes, changes and trashes pages with one plan', () => {
+  const names = ['One', 'Two', 'Three']
+  const make = names.map((name) => `create article --parent ${parent} --name "CLI ${name}" title='${name}'`).join('\n')
+  const command = /To do it: umb (batch \S+ --plan \w+)/.exec(umb('batch', make))![1]!
+  const ids = JSON.parse(umb(...command.split(' '), '--json')).results.map((r: any) => r.id)
+  assert.deepEqual(ids.map((id: string) => data('get', id).values.title), names)
+  const change = (lines: string[]) => execFileSync(process.execPath, [cli, 'batch', '-', '--yes'], { env, encoding: 'utf8', input: lines.join('\n') })
+  assert.match(change(ids.map((id: string, i: number) => `set ${id} title="New ${i}" --publish`)), /3 changes done/)
+  assert.deepEqual(ids.map((id: string) => data('delivery', id).properties.title), ['New 0', 'New 1', 'New 2'])
+  change(ids.map((id: string) => `trash ${id}`))
+  assert.deepEqual(ids.map((id: string) => data('get', id).isTrashed), [true, true, true])
+})
+
 test('every type and data type survives an edit unchanged, apart from the edit', () => {
   for (const resource of ['document-type', 'data-type', 'media-type']) {
     const ids: string[] = data('api', `GetTree${resource.replace(/(^|-)(\w)/g, (_, __, c) => c.toUpperCase())}Root`, 'take=200').items.filter((i: any) => !i.isFolder).map((i: any) => i.id)

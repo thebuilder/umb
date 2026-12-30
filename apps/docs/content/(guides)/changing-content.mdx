@@ -59,6 +59,26 @@ umb block unshare /blocks sections 2
 
 Publishing takes the whole draft of a page. The plan for `umb publish`, and for `umb set --publish`, shows any earlier draft changes that go live with it.
 
+## Many changes at once
+
+Write one command on each line, without `umb`:
+
+```umb title="changes.txt"
+set /articles/first title="New title" --publish
+create article --parent /articles/ --name "Third" title="Third"
+trash <id>
+```
+
+```umb title="Terminal"
+umb batch changes.txt
+```
+
+`umb` shows one plan for all the lines. When one of them cannot run, nothing is changed. The commands can also come from stdin with `umb batch -`, or as one quoted argument.
+
+If something changed since the plan, nothing is done: make the plan again. The changes are made one at a time. If one fails, or somebody changes its content during the run, `umb` stops there and says how to go on.
+
+Put what belongs to one item in one line. A line cannot use an item that an earlier line creates, or one that another line trashes. Publish a parent before the pages below it.
+
 ## History
 
 ```umb title="Terminal"

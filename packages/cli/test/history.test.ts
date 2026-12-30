@@ -132,8 +132,8 @@ test('a rollback says which library items visitors will not see', async () => {
   assert.match(out, new RegExp(`library item ${id(7)}, which is gone`))
 })
 
-test('a rollback to what the draft has already does not publish, and says how to', async () => {
-  const { out, err } = await site.umb('rollback', page, '1', '--culture', 'da-DK', '--publish', '--yes')
-  assert.match(out + err, new RegExp(`It is not live. To publish it: umb publish ${page} --culture da-DK`))
-  assert.deepEqual(site.writes(), [])
+test('a rollback with --publish publishes a draft that is as that version already', async () => {
+  const done = await site.umb('rollback', page, '1', '--culture', 'da-DK', '--publish', '--yes')
+  assert.equal(done.code, 0, done.err)
+  assert.deepEqual(site.writes().map((r) => [r.path, r.body.publishSchedules.map((s: any) => s.culture)]), [[`document/${page}/publish`, ['da-DK']]])
 })

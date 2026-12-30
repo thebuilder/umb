@@ -25,6 +25,11 @@ test('the bundled umb adds a block, and moves and copies a page', async () => {
   assert.match(await run(['copy', '/blocks', '/articles/'], 'y\r'), /The copy is a draft/)
 })
 
+test('the bundled umb makes a batch of changes with one question', async () => {
+  const text = 'set /articles/harbour-mornings title=Harbour\nmove /blocks /articles/'
+  assert.match(await run(['batch', text], 'y\r'), /2 changes[^]*Do all 2\?[^]*Saved "Harbour mornings"[^]*Moved "Blocks"[^]*2 changes done/)
+})
+
 test('the bundled umb reads the operations from the sample site', async () => {
   assert.match(await run(['api', 'redirect']), /GetRedirectManagement/)
 })
