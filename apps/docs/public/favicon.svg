@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- logo-mark.svg redrawn for 16px: no glow, bolder lines and almost no margin. -->
+  <g fill="none" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7 9L29 31L7 53" stroke="#5468e8"/>
+    <path d="M37 53H57" stroke="#d452a8"/>
+  </g>
+</svg>
