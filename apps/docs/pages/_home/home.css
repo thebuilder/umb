@@ -49,7 +49,9 @@
 .home .row__copy { max-width: 30rem; }
 .home .row h2 { margin: 0; font-family: var(--blume-font-display); font-size: clamp(1.6rem, 3vw, 2.1rem); font-weight: 700; line-height: 1.15; letter-spacing: -.015em; }
 .home .row p { margin: .75rem 0 0; color: var(--muted); line-height: 1.65; }
-.home .row p code, .home figcaption :is(code, kbd) { font-family: var(--font-mono); font-size: .9em; color: var(--ink); }
+.home :is(.udocs-hero__description, .row p, .text-link, figcaption) :is(code, kbd) { padding: .15em .35em; border-radius: .3rem; background: color-mix(in oklab, var(--udocs-violet) 20%, transparent); color: color-mix(in oklab, var(--udocs-violet) 62%, var(--ink)); font-family: var(--font-mono); font-size: .875em; font-weight: 500; }
+/* In a link it keeps the link's colour, to show that it can be clicked. */
+.home a.text-link code { color: inherit; }
 .home .text-link { display: inline-block; margin-top: .9rem; color: var(--purple); font-weight: 700; text-decoration: none; }
 .home .text-link:hover { text-decoration: underline; text-underline-offset: .2em; }
 .home .code-preview { min-width: 0; }
