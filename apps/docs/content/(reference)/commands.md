@@ -471,6 +471,9 @@ Switches to another site in umb.json, for you in this project. Without a name yo
 from a list. It stays until you switch again. Agents do not follow: they use the default
 in umb.json, or --site.
 
+In your home folder it picks from the sites you are signed in to. Projects below it do
+not follow.
+
   umb use live
 ```
 

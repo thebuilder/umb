@@ -136,10 +136,45 @@ test('without umb.json a person picks a signed-in site, and it is saved for the 
   assert.match((await umb(['tree'])).out, /Home of live/)
 })
 
-test('in the home folder the pick is not saved, because every project below would get it', async () => {
-  const result = await umb(['tree'], { person: true, keys: '\r', cwd: home })
-  assert.match(result.out, /Home of local/)
+test('in the home folder the pick is kept there, and not for the folders below', async () => {
+  const first = await umb(['tree'], { person: true, keys: `${down}\r`, cwd: home })
+  assert.match(first.out, /Home of live/)
+  const second = await umb(['tree'], { person: true, cwd: home })
+  assert.match(second.out, /Home of live/, second.err)
+  assert.match(second.err, /Using 127\.0\.0\.1:\d+/)
+
+  // A project below still asks, and nothing was written that it or an agent would follow.
   assert.ok(!existsSync(join(home, 'umb.json')))
+  assert.match((await umb(['tree'], { person: true, keys: '\u001b' })).err, /Which one is this project for/)
+  assert.equal((await umb(['tree'], { cwd: home })).code, 3)
+  assert.equal((await umb(['tree'], { person: true, env: { CLAUDECODE: '1' }, cwd: home })).code, 3)
+})
+
+test('umb use in the home folder sticks, and asks again when it is run again', async () => {
+  assert.match((await umb(['use'], { person: true, keys: `${down}\r`, cwd: home })).out, new RegExp(`Using .*${origins.live}`))
+  assert.match((await umb(['tree'], { person: true, cwd: home })).out, /Home of live/)
+  // The menu starts at the site in use, so one step up is the other one.
+  assert.match((await umb(['use'], { person: true, keys: '\u001b[A\r', cwd: home })).out, new RegExp(`Using .*${origins.local}`))
+  assert.match((await umb(['tree'], { person: true, cwd: home })).out, /Home of local/)
+})
+
+test('umb use takes an address in the home folder, and refuses one without a sign-in', async () => {
+  assert.equal((await umb(['use', new URL(origins.live!).host], { person: true, cwd: home })).code, 0)
+  assert.match((await umb(['tree'], { person: true, cwd: home })).out, /Home of live/)
+  assert.equal((await umb(['use', `${origins.local}/`], { person: true, cwd: home })).code, 0)
+  assert.match((await umb(['tree'], { person: true, cwd: home })).out, /Home of local/)
+  const refused = await umb(['use', 'https://cms.example.com'], { person: true, cwd: home })
+  assert.equal(refused.code, 2)
+  assert.match(refused.err, /not signed in to "https:\/\/cms\.example\.com"/)
+  assert.match((await umb(['tree'], { person: true, cwd: home })).out, /Home of local/)
+})
+
+test('the choice in the home folder ends when the person signs out of that site', async () => {
+  await umb(['use', origins.live!], { person: true, cwd: home })
+  assert.equal((await umb(['logout'], { person: true, cwd: home })).code, 0)
+  const result = await umb(['tree'], { person: true, keys: '\r', cwd: home })
+  assert.match(result.err, /Which site/)
+  assert.match(result.out, /Home of local/)
 })
 
 test('several sites without a default: a person is asked, an agent is told the names', async () => {

@@ -1,6 +1,6 @@
 import { type Access, levels, parseAccess } from './access.ts'
 import { Client } from './client.ts'
-import { addToProject, type Credentials, defaultAccess, isPerson, parseOrigin, projectSite, readProject, saveCredentials, type Site, suggestedOrigin } from './config.ts'
+import { addToProject, type Credentials, defaultAccess, isPerson, parseOrigin, projectSite, readProject, saveCredentials, saveHomeChoice, type Site, suggestedOrigin } from './config.ts'
 import { CliError, Exit } from './errors.ts'
 import { ask, askHidden, confirm } from './prompt.ts'
 
@@ -24,8 +24,8 @@ async function nameFor(origin: string, asked: string | undefined): Promise<strin
   }
 }
 
-/** Gives the name of the site in umb.json. */
-export async function login(address: string | undefined, siteName: string | undefined): Promise<string> {
+/** Gives the name of the site in umb.json. With forHome it is kept as the choice in the home folder instead, and this gives the address. */
+export async function login(address: string | undefined, siteName: string | undefined, forHome = false): Promise<string> {
   needTerminal('umb login')
   console.error(`Create an API user first: Users > Create > API user, then add client credentials to it.
 What its user group may do in Umbraco is what the agent may do.\n`)
@@ -41,6 +41,11 @@ What its user group may do in Umbraco is what the agent may do.\n`)
   const client = new Client({ name: origin, origin, credentials, access })
   const { version } = await client.get('server/information')
   const store = saveCredentials(origin, credentials)
+  if (forHome) {
+    saveHomeChoice(origin)
+    console.error(`\nSigned in to Umbraco ${version}.\nThe credentials are in ${store}.`)
+    return origin
+  }
   const name = await nameFor(origin, siteName)
   const project = addToProject(name, origin)
   console.error(`\nSigned in to Umbraco ${version}.\nThe credentials are in ${store}, outside the project.\n${project} holds the address and is safe to commit.`)

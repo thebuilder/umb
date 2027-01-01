@@ -39,7 +39,7 @@ const userDir = (xdg: string, fallback: string) =>
 export const cacheDir = () => userDir('XDG_CACHE_HOME', '.cache')
 const configFile = (name: string) => join(userDir('XDG_CONFIG_HOME', '.config'), name)
 const credentialsPath = () => configFile('credentials.json')
-/** The site a person switched to, by the path of the project's umb.json. */
+/** The site a person switched to, by the path of the project's umb.json. For the home folder it is an address. */
 const choicesPath = () => configFile('choices.json')
 
 /** Writes a file only this user can read. */
@@ -155,6 +155,17 @@ export function saveChoice(name: string) {
   writePrivate(choicesPath(), `${JSON.stringify(all, null, 2)}\n`)
 }
 
+/** The home folder without an umb.json. One there would count for every project below it, so a choice is kept apart. */
+export const inHomeFolder = () => process.cwd() === homedir() && !readProject().path
+
+/** The address a person chose in the home folder, while they are signed in to it. */
+export function homeChoice(): string | undefined {
+  const origin = inHomeFolder() ? choices()[homedir()] : undefined
+  return origin && readCredentials()[origin] ? origin : undefined
+}
+
+export const saveHomeChoice = (origin: string) => writePrivate(choicesPath(), `${JSON.stringify({ ...choices(), [homedir()]: origin }, null, 2)}\n`)
+
 export interface ProjectSite {
   name: string
   address: string
@@ -220,9 +231,9 @@ export function resolveSite(requested?: string): Site {
   } else if (envOrigin) {
     origin = parseOrigin(envOrigin)
   } else {
-    const chosen = isPerson() ? choice() : undefined
-    const name = chosen ?? defaultName(file)
-    if (!name) {
+    const name = (isPerson() ? choice() : undefined) ?? defaultName(file)
+    const atHome = isPerson() ? homeChoice() : undefined
+    if (!name && !atHome) {
       if (Object.keys(sites).length) throw new NoSite(`${projectFileName} has several sites and no default. Name one with --site: ${Object.keys(sites).join(', ')}.`)
       const login = `umb login${suggestedOrigin() ? ` ${suggestedOrigin()}` : ''}`
       throw new NoSite(
@@ -233,8 +244,9 @@ export function resolveSite(requested?: string): Site {
         { askPerson: [login] },
       )
     }
-    switched = name !== defaultName(file)
-    origin = parseOrigin(sites[name]!)
+    // In the home folder nothing else shows which site it is, so the command says it.
+    switched = Boolean(atHome) || name !== defaultName(file)
+    origin = parseOrigin(name ? sites[name]! : atHome!)
   }
 
   const clientId = env('UMBRACO_CLIENT_ID')

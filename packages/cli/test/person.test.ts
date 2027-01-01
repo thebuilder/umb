@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -23,7 +23,7 @@ before(async () => {
 })
 after(() => server.close())
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), 'umb-person-'))
+  home = realpathSync(mkdtempSync(join(tmpdir(), 'umb-person-')))
   mkdirSync(join(home, 'config/umb'), { recursive: true })
   mkdirSync(join(home, 'bin'))
 })
@@ -131,6 +131,14 @@ test('login suggests a free name, and takes over a name only after a yes', async
   umbJson({ local: other })
   await umb(['login', origin], { answers: [...signIn, [/Name for this site/, 'local'], [/Use the name/, 'y']] })
   assert.deepEqual(sites(), { local: origin })
+})
+
+test('a sign-in from the menu in the home folder becomes the choice there, without an umb.json', async () => {
+  writeFileSync(join(home, 'config/umb/credentials.json'), JSON.stringify({ 'http://localhost:1': { clientId: 'x', clientSecret: 'y' } }))
+  const used = await umb(['use'], { answers: [[/Sign in to another site/, '\u001b[B'], [/Site address/, origin], ...signIn] })
+  assert.equal(used.code, 0, used.err)
+  assert.ok(!existsSync(join(home, 'umb.json')))
+  assert.equal((await umb(['open'], { env: { PATH: '' } })).out, `${origin}/umbraco\n`)
 })
 
 const signedIn = () => ({ UMBRACO_BASE_URL: origin, UMBRACO_CLIENT_ID: 'x', UMBRACO_CLIENT_SECRET: 's', PAGER: 'cat' })

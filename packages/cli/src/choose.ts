@@ -1,5 +1,4 @@
-import { homedir } from 'node:os'
-import { addToProject, defaultAccess, isPerson, NoSite, type ProjectSite, projectSites, readCredentials, resolveSite, saveChoice, type Site } from './config.ts'
+import { addToProject, defaultAccess, homeChoice, inHomeFolder, isPerson, NoSite, type ProjectSite, projectSites, readCredentials, resolveSite, saveChoice, saveHomeChoice, type Site } from './config.ts'
 import { CliError } from './errors.ts'
 import { login } from './login.ts'
 import { select } from './prompt.ts'
@@ -28,18 +27,33 @@ export async function chooseSite(requested?: string, options: { noInput?: boolea
       else await login(undefined, undefined)
       return resolveSite(name)
     }
-    const saved = Object.keys(readCredentials())
-    if (!saved.length) throw error
-    const origin = saved[await select('No site is set up here. Which one is this project for?', [...saved, another])]
-    if (!origin) {
-      await login(undefined, undefined)
-      return resolveSite()
-    }
-    // An umb.json in the home folder would count for every project below it.
-    if (process.cwd() === homedir()) return resolveSite(origin)
-    console.error(`Saved in ${addToProject(defaultAccess(origin) === 'read' ? 'live' : 'local', origin)}.\n`)
-    return resolveSite()
+    return setUp()
   }
+}
+
+/** Without an umb.json a person picks from the sites they are signed in to. It is kept in a new umb.json, or in the home folder just for them. */
+async function setUp(requested?: string): Promise<Site> {
+  const saved = Object.keys(readCredentials())
+  const home = inHomeFolder()
+  let origin: string | undefined
+  if (requested) {
+    const address = URL.canParse(requested) ? new URL(requested).origin : undefined
+    origin = saved.find((s) => s === address || new URL(s).host === requested)
+    if (!origin) throw new CliError(`You are not signed in to "${requested}". ${saved.length ? `Signed in to: ${saved.join(', ')}. ` : ''}Run "umb login" to sign in.`)
+  } else {
+    // Without a site to pick this says how to sign in.
+    if (!saved.length) return resolveSite()
+    const current = homeChoice()
+    origin = saved[await select(home ? 'Which site?' : 'No site is set up here. Which one is this project for?', [...saved, another], current ? saved.indexOf(current) : 0)]
+    if (!origin) return resolveSite(await login(undefined, undefined, home))
+  }
+  if (home) saveHomeChoice(origin)
+  else console.error(`Saved in ${addToProject(defaultAccess(origin) === 'read' ? 'live' : 'local', origin)}.\n`)
+  return resolveSite(origin)
+}
+
+function envWins() {
+  if (process.env.UMBRACO_BASE_URL?.trim()) console.error('UMBRACO_BASE_URL is set in this terminal and wins over this.')
 }
 
 /** Switches the site for this person in this project. */
@@ -47,8 +61,9 @@ export async function use(requested?: string) {
   if (!isPerson()) throw new CliError(`"umb use" is for a person at a terminal, and changes nothing for agents. Add --site ${requested ?? '<name>'} to each command instead.`)
   let sites = projectSites()
   if (!sites.length) {
-    const site = await chooseSite()
-    return console.log(`Using ${site.name} (${site.origin}).`)
+    const site = await setUp(requested)
+    console.log(`Using ${site.name} (${site.origin}).`)
+    return envWins()
   }
   let name = requested
   if (!name) {
@@ -70,5 +85,5 @@ export async function use(requested?: string) {
   const main = sites.find((s) => s.isDefault)
   console.log(`Using ${clean(site.name)} (${clean(site.address)}).${main && main !== site ? ` Agents stay on ${clean(main.name)}, the default in umb.json.` : ''}`)
   if (!site.signedIn) console.error(`You are not signed in to it. Run "umb login ${clean(site.address)}".`)
-  if (process.env.UMBRACO_BASE_URL?.trim()) console.error('UMBRACO_BASE_URL is set in this terminal and wins over this.')
+  envWins()
 }
