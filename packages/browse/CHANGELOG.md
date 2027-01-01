@@ -1,5 +1,12 @@
 # @thebuilder/umb-browse
 
+## 0.6.3
+
+### Patch Changes
+
+- Updated dependencies [7f7c76c]
+  - @thebuilder/umb@0.6.3
+
 ## 0.6.2
 
 ### Patch Changes
